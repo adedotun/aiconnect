@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WEB_ACCOUNT_KEY, WebAccountStore } from './webAccountStore.ts';
+import { WEB_ACCOUNT_KEY, WEB_CHOICE_KEY, WebAccountStore } from './webAccountStore.ts';
 import type { KeyValueStorage } from './webAccountStore.ts';
 
 function mapStorage(): KeyValueStorage & { values: Map<string, string> } {
@@ -66,4 +66,20 @@ test('a refused credential is forgotten only while it is the one stored', () => 
   store.save({ ...PLAN, accessToken: 'tpp-2', expiresAt: 9 });
   store.forgetRefused(PLAN);
   assert.equal(store.read(), null);
+});
+
+test('the choice of the web account over the wallet is kept for the site, and a sign out forgets it', () => {
+  const storage = mapStorage();
+  const store = new WebAccountStore(storage);
+  store.save({ account: 'openrouter', key: 'sk-or-1' });
+  assert.equal(store.chosen(), false);
+  store.choose(true);
+  assert.equal(storage.values.get(WEB_CHOICE_KEY), 'web');
+  assert.equal(new WebAccountStore(storage).chosen(), true);
+  store.choose(false);
+  assert.equal(storage.values.has(WEB_CHOICE_KEY), false);
+  store.choose(true);
+  store.forget();
+  assert.equal(store.chosen(), false);
+  assert.equal(storage.values.size, 0);
 });

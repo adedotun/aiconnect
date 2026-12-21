@@ -244,6 +244,23 @@ test('a call streamed in pieces with no index is joined by its id, and a piece w
   ]);
 });
 
+test('an answer OpenAI refused streams the words of its refusal and returns them as its text', async () => {
+  const { fetch } = played([stream([
+    { model: 'openai/gpt-4o', choices: [{ delta: { role: 'assistant', content: '', refusal: null } }] },
+    { choices: [{ delta: { refusal: 'I\'m sorry, ' } }] },
+    { choices: [{ delta: { content: null, refusal: 'I can\'t help with that.' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+  ])]);
+  const streamed: string[] = [];
+  const response = await webSession(config(fetch)).chat({
+    messages: [{ role: 'user', content: 'Something the model refuses' }],
+    options: { responseFormat: { type: 'json', schema: { type: 'object' } } },
+    onText: (delta) => streamed.push(delta),
+  });
+  assert.equal(response.message.content, 'I\'m sorry, I can\'t help with that.');
+  assert.deepEqual(streamed, ['I\'m sorry, ', 'I can\'t help with that.']);
+});
+
 test('a model the provider does not offer is refused with the code the site words for it', async () => {
   const refusal = Response.json({ error: { code: 404, message: 'No endpoints found for vendor/retired.' } },
     { status: 404 });

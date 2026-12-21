@@ -10,6 +10,7 @@ import { fieldDirection } from './fieldDirection.ts';
 import { isImeKey } from './inputMethod.ts';
 import { ModuleField } from './useFocusHandoff.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
+import { AccountMenu } from './parts/AccountMenu.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
@@ -32,7 +33,7 @@ import type { AiModuleProps } from './types.ts';
 export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 
 // The answer's card: the answer, or the connection step while the question waits for it, then the
-// account that answers once the visitor's AI is connected.
+// account that answers once the visitor's AI is connected, with the account menu, which opens upward.
 function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { chat } = view;
   const { state } = useAiConnect();
@@ -50,7 +51,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
       {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
       {state.status === 'connected' ? (
-        <footer className="aic-search-foot"><AccountBadge live={chat.busy} /></footer>
+        <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
       ) : null}
     </div>
   );
@@ -94,7 +95,8 @@ type SearchBarProps = Pick<AiSearchProps, 'placeholder' | 'analytics'> & {
 };
 
 // The field with its buttons: clear once there is something to clear, which hands the field back
-// for the next question, then send, or Stop while the answer streams.
+// for the next question, then send, or Stop while the answer streams. A dictation that fails says why under
+// the bar, so the bar keeps its place on the site's page.
 function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }: SearchBarProps) {
   const { moduleMessages } = useAiConnect();
   const inputId = useId();
@@ -115,26 +117,29 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
     );
   }
   return (
-    <form className="aic-search-bar" role="search" onSubmit={bar.onSubmit}>
-      <label htmlFor={inputId} className="aic-visually-hidden">{moduleMessages.searchLabel}</label>
-      <SearchIcon />
-      <input ref={input} id={inputId} className="aic-search-input" type="search" enterKeyHint="search"
-        autoComplete="off" dir={fieldDirection(bar.text)} value={bar.text}
-        placeholder={placeholder ?? moduleMessages.searchPlaceholder}
-        onKeyDown={bar.onKeyDown} onChange={(event) => bar.setText(event.target.value)} />
-      {(bar.text || started) && !chat.busy ? (
-        <button type="button" className="aic-search-clear" onClick={clear} aria-label={moduleMessages.clear}>
-          <CloseIcon />
-        </button>
-      ) : null}
-      {voiceOn && !chat.busy ? <MicButton onClick={() => void dictation.start()} /> : null}
-      {chat.busy ? <StopButton onStop={chat.stop} /> : (
-        <button type="submit" className="aic-send" disabled={!bar.text.trim()} aria-label={moduleMessages.send}
-          {...sendTracking}>
-          <ArrowIcon />
-        </button>
-      )}
-    </form>
+    <>
+      <form className="aic-search-bar" role="search" onSubmit={bar.onSubmit}>
+        <label htmlFor={inputId} className="aic-visually-hidden">{moduleMessages.searchLabel}</label>
+        <SearchIcon />
+        <input ref={input} id={inputId} className="aic-search-input" type="search" enterKeyHint="search"
+          autoComplete="off" dir={fieldDirection(bar.text)} value={bar.text}
+          placeholder={placeholder ?? moduleMessages.searchPlaceholder}
+          onKeyDown={bar.onKeyDown} onChange={(event) => bar.setText(event.target.value)} />
+        {(bar.text || started) && !chat.busy ? (
+          <button type="button" className="aic-search-clear" onClick={clear} aria-label={moduleMessages.clear}>
+            <CloseIcon />
+          </button>
+        ) : null}
+        {voiceOn && !chat.busy ? <MicButton onClick={() => void dictation.start()} /> : null}
+        {chat.busy ? <StopButton onStop={chat.stop} /> : (
+          <button type="submit" className="aic-send" disabled={!bar.text.trim()} aria-label={moduleMessages.send}
+            {...sendTracking}>
+            <ArrowIcon />
+          </button>
+        )}
+      </form>
+      {dictation.error ? <p className="aic-composer-note" role="alert">{dictation.error}</p> : null}
+    </>
   );
 }
 

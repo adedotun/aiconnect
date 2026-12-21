@@ -1,9 +1,10 @@
-// The visitor's question box: it grows with the text, sends with Enter (Shift and Enter add a line) and
-// turns its send button into Stop while the answer streams. When the site takes attachments, it shows the
-// question's files above the text, takes files pasted into it, and offers the attach button; when the site
-// takes voice, its microphone button turns the box into the dictation bar, whose transcript lands in the text.
-// A question a hand over carried to the page comes in as its text, for the visitor to send. While a question
-// asked before the connection waits for it, Send stays held and the next question stays in the box.
+// The visitor's question box: it grows with the text, sends with Enter on a computer (Shift and Enter add a line)
+// and with its send button on a touch screen, whose Return key adds a line, and turns its send button into Stop
+// while the answer streams. When the site takes attachments, it shows the question's files above the text, takes
+// files pasted into it, and offers the attach button; when the site takes voice, its microphone button turns the box
+// into the dictation bar, whose transcript lands in the text. A question a hand over carried to the page comes in as
+// its text, for the visitor to send. While a question asked before the connection waits for it, Send stays held and
+// the next question stays in the box.
 
 import { useEffect } from 'react';
 import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, RefObject } from 'react';
@@ -12,6 +13,7 @@ import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
 import { fieldDirection } from '../fieldDirection.ts';
 import { isImeKey } from '../inputMethod.ts';
+import { COARSE_POINTER, useMediaQuery } from '../mediaQuery.ts';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
 import { AttachButton } from './attachments/AttachButton.tsx';
 import { ComposerAttachments } from './attachments/AttachmentRows.tsx';
@@ -72,11 +74,13 @@ export function StopButton({ onStop }: { onStop: () => void }) {
 
 type QuestionTextOptions = Pick<ComposerProps, 'busy' | 'held' | 'onSend' | 'fieldRef' | 'attachments' | 'draft'>;
 
-// The text of the question box and its keys: Enter sends unless an answer is streaming, a question waits for the
-// connection or a file is still read, and the box shrinks back once the question is sent. A dictation's transcript
-// joins the text.
+// The text of the question box and its keys: on a computer Enter sends unless an answer is streaming, a question
+// waits for the connection or a file is still read, and the box shrinks back once the question is sent. On a touch
+// screen the keyboard works as in a messaging app: Return adds a line and the send button sends. A dictation's
+// transcript joins the text.
 function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = '' }: QuestionTextOptions) {
   const [text, setText] = useDraftText(draft);
+  const touch = useMediaQuery(COARSE_POINTER);
   // A draft takes the height of its text, as a typed question does.
   useEffect(() => {
     if (draft) {
@@ -100,6 +104,8 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
   return {
     text,
     canSend,
+    // The label of the keyboard's Return key: Send where it sends, a new line on a touch screen.
+    enterKeyHint: touch ? 'enter' as const : 'send' as const,
     insert: (words: string) => setText((current) => [current.trimEnd(), words].filter(Boolean).join(' ')),
     onChange: (event: ChangeEvent<HTMLTextAreaElement>) => {
       setText(event.target.value);
@@ -110,8 +116,9 @@ function useQuestionText({ busy, held, onSend, fieldRef, attachments, draft = ''
       submit();
     },
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      // Shift and Enter add a line, and an input method's Enter confirms the word being written.
-      if (event.key === 'Enter' && !event.shiftKey && !isImeKey(event.nativeEvent)) {
+      // Shift and Enter add a line, an input method's Enter confirms the word being written, and on a touch screen
+      // Return adds a line.
+      if (event.key === 'Enter' && !event.shiftKey && !touch && !isImeKey(event.nativeEvent)) {
         event.preventDefault();
         submit();
       }
@@ -159,8 +166,8 @@ export function Composer(props: ComposerProps) {
           <>
             {attachments?.policy ? <AttachButton policy={attachments.policy} onFiles={attachments.add} /> : null}
             <textarea ref={fieldRef} className="aic-field-input" name="question" rows={1}
-              dir={fieldDirection(question.text)} enterKeyHint="send" value={question.text} placeholder={placeholder}
-              aria-label={placeholder}
+              dir={fieldDirection(question.text)} enterKeyHint={question.enterKeyHint} value={question.text}
+              placeholder={placeholder} aria-label={placeholder}
               onKeyDown={question.onKeyDown} onChange={question.onChange} onPaste={pasteHandler(attachments)} />
             {voiceOn && !busy ? <MicButton onClick={() => void voice.start()} /> : null}
             {busy ? <StopButton onStop={onStop} /> : (

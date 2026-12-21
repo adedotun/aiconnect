@@ -25,6 +25,10 @@ export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   clear: string;
   question: string;
   answersWith: string;
+  // The account menu beside the module's close button: its button, and the sign out of the web account signed in on
+  // the page. `{account}` stands for the account's name, such as OpenRouter.
+  accountMenu: string;
+  signOutOf: string;
   thinking: string;
   toolRunning: string;
   toolDone: string;
@@ -87,6 +91,8 @@ const enModules: ModuleMessages = {
   clear: 'Clear',
   question: 'Your question',
   answersWith: 'Answers with',
+  accountMenu: 'Account',
+  signOutOf: 'Sign out of {account}',
   thinking: 'Thinking',
   toolRunning: 'running',
   toolDone: 'done',
@@ -140,6 +146,8 @@ const frModules: ModuleMessages = {
   clear: 'Effacer',
   question: 'Votre question',
   answersWith: 'Répond avec',
+  accountMenu: 'Compte',
+  signOutOf: 'Se déconnecter de {account}',
   thinking: 'Réflexion en cours',
   toolRunning: 'en cours',
   toolDone: 'terminé',
@@ -194,6 +202,8 @@ const heModules: ModuleMessages = {
   clear: 'ניקוי',
   question: 'השאלה שלכם',
   answersWith: 'עונה עם',
+  accountMenu: 'חשבון',
+  signOutOf: 'התנתקות מ {account}',
   thinking: 'חושב',
   toolRunning: 'פועל',
   toolDone: 'הסתיים',
@@ -247,6 +257,8 @@ const arModules: ModuleMessages = {
   clear: 'مسح',
   question: 'سؤالك',
   answersWith: 'يجيب عبر',
+  accountMenu: 'الحساب',
+  signOutOf: 'تسجيل الخروج من {account}',
   thinking: 'يفكر',
   toolRunning: 'قيد التشغيل',
   toolDone: 'تم',
@@ -300,6 +312,8 @@ const zhModules: ModuleMessages = {
   clear: '清除',
   question: '你的问题',
   answersWith: '回答使用',
+  accountMenu: '账户',
+  signOutOf: '退出 {account} 账户',
   thinking: '思考中',
   toolRunning: '运行中',
   toolDone: '完成',

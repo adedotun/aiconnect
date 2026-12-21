@@ -328,6 +328,9 @@ test('a conversation goes on with the account that answered it, and an empty one
   assert.equal(belongsTo(conversation, null), false, 'the wallet');
   assert.equal(belongsTo({ ...conversation, account: null }, null), true);
   assert.equal(belongsTo({ turns: [], exchanges: [], open: true, account: 'openrouter' }, 'tensorpass'), true);
+  assert.equal(belongsTo(conversation, 'openrouter', true), false, 'an account\'s never goes on with the free answers');
+  assert.equal(belongsTo({ ...conversation, account: 'tensorpass', free: true }, 'tensorpass'), false,
+    'the free answers\' is not the TensorPass account\'s');
 });
 
 test('a stopped turn whose order ran before the stop takes its exchange, and goes with it past the limit', () => {

@@ -130,6 +130,7 @@ interface LineReading {
   linkTails: Map<number, RegExpExecArray | null>;
   imageTails: Map<number, RegExpExecArray | null>;
   code?: CodeSearch;
+  boldReading?: string;
 }
 
 // What the code spans of a line learnt of its backtick runs, so each stretch of the line is searched once. A span
@@ -281,19 +282,89 @@ function codeText(code: string): string {
   return code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code) ? code.slice(1, -1) : code;
 }
 
+// The line as bold and italic words are read: each asterisk and backslash inside a closed code span becomes a
+// letter, since a code span is read before them, as in CommonMark. An asterisk in `*.ts` or `SELECT *` then
+// neither closes the bold words around the span nor opens italic ones. The spans are the ones `codeAt` reads:
+// a run of backticks that no backslash escapes, closed by the next run of the same length on the line. Each
+// length's runs are searched once, from where the last search of that length stopped, so a line is read once.
+function boldReading(reading: LineReading): string {
+  if (reading.boldReading !== undefined) {
+    return reading.boldReading;
+  }
+  const { text } = reading;
+  if (!text.includes('\x60')) {
+    reading.boldReading = text;
+    return text;
+  }
+  const runs = new Map<number, number[]>();
+  for (let at = 0; at < text.length;) {
+    const end = runEnd(text, at);
+    if (end > at) {
+      const starts = runs.get(end - at) ?? [];
+      starts.push(at);
+      runs.set(end - at, starts);
+      at = end;
+    } else {
+      at += 1;
+    }
+  }
+  const searched = new Map<number, number>();
+  const chars = text.split('');
+  let lineEnd = -1;
+  for (let at = 0; at < text.length;) {
+    if (text[at] === '\\') {
+      at += 2;
+      continue;
+    }
+    const end = runEnd(text, at);
+    if (end === at) {
+      at += 1;
+      continue;
+    }
+    const starts = runs.get(end - at) ?? [];
+    let next = searched.get(end - at) ?? 0;
+    while (next < starts.length && starts[next] < end) {
+      next += 1;
+    }
+    searched.set(end - at, next);
+    const close = starts[next];
+    if (lineEnd < end) {
+      const lineBreak = text.indexOf('\n', end);
+      lineEnd = lineBreak === -1 ? text.length : lineBreak;
+    }
+    if (close === undefined || close > lineEnd) {
+      at = end;
+      continue;
+    }
+    for (let inside = end; inside < close; inside += 1) {
+      if (chars[inside] === '*' || chars[inside] === '\\') {
+        chars[inside] = 'x';
+      }
+    }
+    at = close + end - at;
+  }
+  reading.boldReading = chars.join('');
+  return reading.boldReading;
+}
+
 // Bold, code or italic from the `*` or backtick at `at`. Bold and italic words are read with the line's
-// `inLink`, so bold words inside a link's words hold no link either.
+// `inLink`, so bold words inside a link's words hold no link either. Where they end is read on `boldReading`,
+// and their words are taken from the line itself.
 function delimitedAt(reading: LineReading, at: number): Mark | null {
   const { text, inLink } = reading;
   if (text[at] === '\x60') {
     return codeAt(reading, at);
   }
-  const strong = matchAt(STRONG, text, at);
+  const words = boldReading(reading);
+  const strong = matchAt(STRONG, words, at);
   if (strong) {
-    return { end: at + strong[0].length, run: { kind: 'strong', runs: readRuns(strong[1], inLink) } };
+    const end = at + strong[0].length;
+    return { end, run: { kind: 'strong', runs: readRuns(text.slice(at + 2, end - 2), inLink) } };
   }
-  const em = matchAt(EM, text, at);
-  return em ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(em[1], inLink) } } : null;
+  const em = matchAt(EM, words, at);
+  return em
+    ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(text.slice(at + 1, at + 1 + em[1].length), inLink) } }
+    : null;
 }
 
 // A line break or an autolink from the `<` at `at`. A link's words hold a line break and no autolink.

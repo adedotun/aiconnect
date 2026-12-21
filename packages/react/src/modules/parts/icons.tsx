@@ -31,6 +31,11 @@ export const SendIcon = () => <Stroke size={18} width={2.4}><path d="M12 19V5M6 
 
 export const CloseIcon = () => <Stroke size={18}><path d="M6 6l12 12M18 6 6 18" /></Stroke>;
 
+// The account menu's button: the visitor, a head over the shoulders.
+export const AccountIcon = () => (
+  <Stroke size={18}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></Stroke>
+);
+
 export const NewChatIcon = () => (
   <Stroke size={18}>
     <path d="M12 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5" />

@@ -159,7 +159,12 @@
   transform: scaleX(-1);
 }
 
+/* The module's own element is named beside its descendants: the open panel, popup and full page are that element,
+   and they play their opening animation on it as they enter the top layer (forms.css). */
 @media (prefers-reduced-motion: reduce) {
+  .aic-module,
+  .aic-module::before,
+  .aic-module::after,
   .aic-module *,
   .aic-module *::before,
   .aic-module *::after {

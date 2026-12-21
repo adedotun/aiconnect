@@ -4,6 +4,7 @@
 // envelope and pose as the site's instructions, so the model reads it as data.
 
 import type { ToolResultPart } from '../types.ts';
+import { listedHost } from './answerLinks.ts';
 import type { GuardPolicy } from './policy.ts';
 
 const SALT_BYTES = 6;
@@ -45,9 +46,13 @@ export function attachmentEnvelope(salt: string, name: string, text: string): st
   return `<attachment-${salt} name="${label}">\n${text}\n</attachment-${salt}>`;
 }
 
+// The rule names the hosts the answer guard allows beside the site, each once and written as the guard reads it
+// (answerLinks.ts). It leaves out an entry that allows no host, such as an empty one or `a.example:8080`, so the model
+// is never told a host whose links the guard stops.
 function linkRule(policy: GuardPolicy): string {
-  const hosts = policy.allowedLinkHosts?.length ? `, to pages of ${policy.allowedLinkHosts.join(', ')}` : '';
-  return `Link only to pages of this site${hosts}, or to addresses the site's tools returned, copied exactly.`;
+  const hosts = new Set((policy.allowedLinkHosts ?? []).map(listedHost).filter((host) => host !== null));
+  const others = hosts.size ? `, to pages of ${[...hosts].join(', ')}` : '';
+  return `Link only to pages of this site${others}, or to addresses the site's tools returned, copied exactly.`;
 }
 
 function conversationRules(salt: string, policy: GuardPolicy): string[] {

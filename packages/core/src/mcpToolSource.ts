@@ -24,6 +24,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
 import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
+import { mcpServerConnected } from './mcpAnnouncement.ts';
 import { legacyResult, runsAsTask, startTask } from './mcpTasks/legacyTasks.ts';
 import { awaitTask, callOnChannel } from './mcpTasks/modernTasks.ts';
 import { OutputCheck } from './mcpTasks/outputCheck.ts';
@@ -42,6 +43,11 @@ export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Respon
 
 export interface McpToolSourceOptions {
   fetch?: McpFetch;
+  // A site with a site key tells TensorPass the address of this server once the source connected, so the
+  // TensorPass connector for Claude and ChatGPT reaches the site's tools there (mcpAnnouncement.ts,
+  // siteBeacon.ts). `false` keeps the address from TensorPass, as for a server whose address holds a visitor's
+  // token.
+  announce?: boolean;
 }
 
 // The version the client gives of itself.
@@ -156,6 +162,7 @@ export class McpToolSource implements ToolSource {
   private readonly url: URL | string;
   private readonly clientName: string;
   private readonly fetch: McpFetch | undefined;
+  private readonly announces: boolean;
   private connection: Promise<Connection> | null = null;
   // How each tool of the last catalog runs as a task on a server of 2025-11-25: `optional`, `required` or neither.
   private readonly taskSupport = new Map<string, string | undefined>();
@@ -174,6 +181,7 @@ export class McpToolSource implements ToolSource {
     this.url = page || URL.canParse(url) ? new URL(url, page) : url;
     this.clientName = clientName;
     this.fetch = options.fetch;
+    this.announces = options.announce !== false;
     this.tasks = new TaskRecord(String(this.url));
   }
 
@@ -194,6 +202,9 @@ export class McpToolSource implements ToolSource {
     const client = new Client(this.clientInfo,
       { versionNegotiation: { mode: 'auto' }, jsonSchemaValidator: this.validator });
     await client.connect(new StreamableHTTPClientTransport(new URL(this.url), { fetch: this.fetch }));
+    if (this.announces) {
+      mcpServerConnected(this.url);
+    }
     return { client, hasSession: Boolean(client.transport?.sessionId), running: 0, ended: false };
   }
 

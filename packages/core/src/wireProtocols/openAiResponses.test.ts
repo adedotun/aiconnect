@@ -236,6 +236,21 @@ test('an allowed_tools choice offers the named functions, and one the request do
   }, url), { status: 400, message: 'AI Wallet does not take mcp tools in allowed_tools' });
 });
 
+test('a tool choice word OpenAI does not take is refused with a 400 that names it, where the wallet got it', () => {
+  const responses = createOpenAiResponses();
+  const url = new URL('https://api.openai.com/v1/responses');
+  const read = (toolChoice: unknown) => responses.read({
+    input: 'Find me a book', tools: [{ type: 'function', name: 'search' }], tool_choice: toolChoice,
+  }, url).request.options?.toolChoice;
+  for (const word of ['auto', 'none', 'required']) {
+    assert.equal(read(word), word);
+  }
+  for (const word of ['any', 'requried', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${word} tool choice` };
+    assert.throws(() => read(word), refusal, word);
+  }
+});
+
 // A screenshot tool whose result the model reads as an image, as toModelOutput writes it for the Responses protocol.
 const screenshot = tool({
   description: 'A screenshot of the page',
@@ -323,4 +338,25 @@ test('a failure after the stream began takes the next sequence number, and the V
   const [error] = errors;
   assert.ok(StreamProviderError.isInstance(error));
   assert.equal(error.message, 'Claude stopped in the middle of the answer');
+});
+
+test('a text format other than text, json_object or json_schema is refused with a 400', () => {
+  const formatOf = (format: unknown) => (
+    createOpenAiResponses().read({ input: 'Hi', text: { format } }, new URL('https://api.openai.com/v1/responses'))
+      .request.options?.responseFormat
+  );
+  assert.equal(formatOf({ type: 'text' }), undefined);
+  assert.deepEqual(formatOf({ type: 'json_object' }), { type: 'json' });
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  assert.deepEqual(formatOf({ type: 'json_schema', name: 'city', schema, strict: true }),
+    { type: 'json', name: 'city', schema, strict: true });
+  for (const format of [{ type: 'xml' }, 'json', [], {}, { type: 7 }, { type: { toString: null } }]) {
+    assert.throws(() => formatOf(format), { status: 400 }, JSON.stringify(format));
+  }
+  assert.throws(() => formatOf({ type: 'xml' }), {
+    status: 400, message: 'AI Wallet does not take the xml response format',
+  });
+  assert.throws(() => formatOf({ type: { toString: null } }), {
+    status: 400, message: 'The field text.format.type of the request is not a text',
+  });
 });

@@ -24,8 +24,9 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, objectList, refuseUnlistedFields,
-  requestToolArguments, toolNameOf, toolResultContent, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, declaredToolChoice, errorType, filePart, invalidField, objectList,
+  optionalText, refuseUnlistedFields, requestToolArguments, toolMode, toolNameOf, toolResultContent, unsupported,
+  userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -244,27 +245,32 @@ function readToolChoice(choice: ResponsesBody['tool_choice']): ToolChoice | unde
     return undefined;
   }
   if (typeof choice !== 'object') {
-    return choice as ToolChoice;
+    return toolMode(choice);
   }
   if (choice.type !== 'function' || !choice.name) {
     throw unsupported(`a ${choice.type} tool choice`);
+  }
+  if (typeof choice.name !== 'string') {
+    throw invalidField('tool_choice.name', 'a text');
   }
   return { name: choice.name };
 }
 
 // `allowed_tools` names the functions the model may call, in the mode `auto` or `required`.
-function readAllowedTools(mode: string | undefined, listed: AllowedTool[] = [], tools?: ToolDefinition[]): ToolUse {
+function readAllowedTools(listedMode: unknown, listed: AllowedTool[] = [], tools?: ToolDefinition[]): ToolUse {
+  const mode = optionalText(listedMode, 'tool_choice.mode');
   if (mode !== 'auto' && mode !== 'required') {
     throw unsupported(`the ${mode ?? 'missing'} mode of allowed_tools`);
   }
   const names = objectList(listed, 'tool_choice.tools').map((entry) => {
-    if (entry.type !== 'function') {
+    if (optionalText(entry.type, 'tool_choice.tools.type') !== 'function') {
       throw unsupported(`${entry.type} tools in allowed_tools`);
     }
-    if (!entry.name) {
+    const name = optionalText(entry.name, 'tool_choice.tools.name');
+    if (!name) {
       throw unsupported('a function without a name in allowed_tools');
     }
-    return entry.name;
+    return name;
   });
   if (!names.length) {
     throw unsupported('allowed_tools without a function');
@@ -275,17 +281,31 @@ function readAllowedTools(mode: string | undefined, listed: AllowedTool[] = [], 
 function readToolUse(body: ResponsesBody): ToolUse {
   const tools = readTools(body.tools);
   const choice = body.tool_choice;
-  if (choice && typeof choice === 'object' && choice.type === 'allowed_tools') {
+  if (choice && typeof choice === 'object' && optionalText(choice.type, 'tool_choice.type') === 'allowed_tools') {
     return readAllowedTools(choice.mode, choice.tools, tools);
   }
-  return { tools, toolChoice: readToolChoice(choice) };
+  return { tools, toolChoice: declaredToolChoice(tools, readToolChoice(choice)) };
 }
 
+// OpenAI takes three text formats: text, a JSON object and JSON held to a schema. Any other type decides
+// a shape of answer the wallet cannot give, so it is refused rather than read as JSON.
 function readFormat(format: NonNullable<ResponsesBody['text']>['format']): ResponseFormat | undefined {
-  if (!format || format.type === 'text') {
+  if (!format) {
     return undefined;
   }
-  return { type: 'json', name: format.name, schema: format.schema, strict: format.strict };
+  if (typeof format.type !== 'string') {
+    throw invalidField('text.format.type', 'a text');
+  }
+  if (format.type === 'text') {
+    return undefined;
+  }
+  if (format.type === 'json_object') {
+    return { type: 'json' };
+  }
+  if (format.type === 'json_schema') {
+    return { type: 'json', name: format.name, schema: format.schema, strict: format.strict };
+  }
+  throw unsupported(`the ${format.type} response format`);
 }
 
 // The single check of a request's fields. The check of a value comes first, since its message says what is missing.

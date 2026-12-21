@@ -8,7 +8,7 @@
 // conversation is kept for the tab's visit under a key named after the module's form (savedConversation.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { answeringState, WalletRequestError } from '@tensorpass/aiconnect';
+import { answeringState } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { useChatKeptUnder } from '../../useAiChat.ts';
@@ -30,9 +30,6 @@ export interface ModuleChatOptions {
 // The states in which the connection is still settling on its own, without the visitor.
 const SETTLING = new Set<ConnectionState['status']>(['checking', 'connecting']);
 
-// The status of a question whose site's tools could not be loaded.
-const TOOLS_FAILED_STATUS = 502;
-
 // The site's MCP tools, loaded and connected on the first question: a page whose visitor asks
 // nothing never downloads the MCP client and its schema library. The module also renders on the
 // server, where a relative address has no page to resolve against. A failed load is forgotten, so the
@@ -47,23 +44,9 @@ function mcpTools(url: string): ToolSource {
     return source;
   };
   return {
-    listTools: async (options) => {
-      try {
-        return await (await connected()).listTools(options);
-      } catch (error) {
-        throw toolsFailed(error);
-      }
-    },
+    listTools: async (options) => (await connected()).listTools(options),
     callTool: async (name, args, options) => (await connected()).callTool(name, args, options),
   };
-}
-
-// Tools that cannot be loaded stop the question with their code, which the module words for the visitor; their
-// own message stays for the site's developer. A tool that fails once called answers the model, which says so.
-function toolsFailed(error: unknown): WalletRequestError {
-  const message = error instanceof Error ? error.message : String(error);
-  return new WalletRequestError(`The site's MCP tools failed: ${message}`, TOOLS_FAILED_STATUS, undefined,
-    'site_tools_failed');
 }
 
 // The states in which asking a question asks the wallet to connect.

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type {
-  ChatRequest, ChatResponse, ProviderSession, ToolCall, ToolCallOptions, ToolSource,
+  AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession, ToolCall, ToolCallOptions, ToolSource,
 } from '@tensorpass/aiconnect';
 import { conversationKey } from './savedConversation.ts';
 import type { ChatTurn, UseAiChatOptions } from './useAiChat.ts';
@@ -142,16 +142,20 @@ test('a chat that leaves the page leaves the call waiting, stopped for another r
   assert.deepEqual(toolMessages(keptOf(tab)), [], 'no interrupted result is kept for the call');
 });
 
+// What an earlier page kept as it left while the report ran, answered by the wallet unless `fields` say otherwise.
+const leftRunning = (fields: object = {}) => JSON.stringify({
+  format: 2, account: null, open: false,
+  turns: [{ question: 'Build the yearly report', answer: 'Building.', tools: [], stopped: true }],
+  exchanges: [[
+    { role: 'user', content: 'Build the yearly report' },
+    { role: 'assistant', content: 'Building.', toolCalls: [REPORT] },
+  ]],
+  ...fields,
+});
+
 test('a page whose source has no resume gives a call left running the interrupted result', async (t) => {
   const tab = openTab(t);
-  tab.set(KEY, JSON.stringify({
-    format: 2, account: null, open: false,
-    turns: [{ question: 'Build the yearly report', answer: 'Building.', tools: [], stopped: true }],
-    exchanges: [[
-      { role: 'user', content: 'Build the yearly report' },
-      { role: 'assistant', content: 'Building.', toolCalls: [REPORT] },
-    ]],
-  }));
+  tab.set(KEY, leftRunning());
   const later = session((request) => answer(request, 'I cannot tell yet.'));
   connect(later.session);
   const plain = source();
@@ -165,3 +169,28 @@ test('a page whose source has no resume gives a call left running the interrupte
   assert.match(read[0], /interrupted/);
   assert.deepEqual(plain.runs, []);
 });
+
+test('a page the free answers answer asks the source for the result of their conversation\'s waiting call',
+  async (t) => {
+    const tab = openTab(t);
+    tab.set(KEY, leftRunning({ account: 'tensorpass', free: true }));
+    const later = session((request) => answer(request, 'Here is the yearly report.'));
+    connect(later.session);
+    const { client } = cells.context as { client: AiConnect & { state: ConnectionState } };
+    client.state = { status: 'noWallet', free: { session: later.session, left: 2 } };
+    Object.assign(client, { settledState: async () => client.state });
+    const asked: string[] = [];
+    const after = source((callId) => {
+      asked.push(callId);
+      return Promise.resolve('Report: 12 pages');
+    });
+    useRenderedChat({ system: SYSTEM, tools: after.tools });
+    await settle();
+    useRenderedChat({ system: SYSTEM, tools: after.tools });
+    await settle();
+    await settle();
+    assert.deepEqual(asked, ['r1']);
+    const read = later.requests[0].messages.filter(({ role }) => role === 'tool').map(({ content }) => String(content));
+    assert.equal(read.length, 1, 'the model reads the result, not a call without one');
+    assert.match(read[0], /Report: 12 pages/);
+  });

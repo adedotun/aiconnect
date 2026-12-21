@@ -24,8 +24,8 @@ export interface WebSessionConfig {
   endpoint: string;
   // The credential a call carries, read for each call, or null while the store holds none of this account.
   credential: () => Promise<WebCredential | null>;
-  // A new credential after a 401, or null where the account has none to renew.
-  renew: () => Promise<WebCredential | null>;
+  // A new credential after a 401 for `refused`, or null where the account has none to renew.
+  renew: (refused: WebCredential | null) => Promise<WebCredential | null>;
   // The credential no longer opens the account: the visitor is signed out of it. The page only knows which
   // credential the provider refused, and another tab may have stored a newer one meanwhile.
   onRefused: (refused: WebCredential) => void;
@@ -144,7 +144,7 @@ async function answered(call: ChatCall): Promise<Response> {
   let sent = await config.credential();
   let response = await send(call, bearerOf(sent));
   if (response.status === 401) {
-    const renewed = await config.renew();
+    const renewed = await config.renew(sent);
     if (renewed) {
       await response.body?.cancel().catch(() => undefined);
       sent = renewed;

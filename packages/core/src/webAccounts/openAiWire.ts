@@ -40,7 +40,10 @@ interface WireUsage {
 export interface Chunk {
   model?: string;
   usage?: WireUsage;
-  choices?: { delta?: { content?: string | null; tool_calls?: ToolCallDelta[] }; finish_reason?: string | null }[];
+  choices?: {
+    delta?: { content?: string | null; refusal?: string | null; tool_calls?: ToolCallDelta[] };
+    finish_reason?: string | null;
+  }[];
 }
 
 // Each part as OpenAI's chat completions write it. OpenRouter and the plan read a file part as OpenAI does.
@@ -191,7 +194,8 @@ export class AnswerAssembly {
       partial.name += delta.function?.name ?? '';
       partial.arguments += delta.function?.arguments ?? '';
     }
-    const text = choice?.delta?.content ?? '';
+    // OpenAI streams a refused answer's words in `refusal`, with no content.
+    const text = choice?.delta?.content || choice?.delta?.refusal || '';
     this.content += text;
     return text;
   }

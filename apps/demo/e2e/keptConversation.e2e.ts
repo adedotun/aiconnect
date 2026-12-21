@@ -38,7 +38,8 @@ async function playWallet(page: Page) {
 async function ask(chat: Locator, question: string, answer: string) {
   const field = chat.getByRole('textbox', { name: 'Ask a question' });
   await field.fill(question);
-  await field.press('Enter');
+  // The send button sends on a computer and on a phone, where Return adds a line.
+  await chat.getByRole('button', { name: 'Send' }).click();
   await expect(chat.locator('.aic-answer').last()).toHaveText(answer);
 }
 

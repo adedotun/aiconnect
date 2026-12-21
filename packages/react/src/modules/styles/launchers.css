@@ -143,6 +143,8 @@
 @media (prefers-reduced-motion: reduce) {
   .aic-fab,
   .aic-fab *,
+  .aic-fab::before,
+  .aic-fab::after,
   .aic-launcher {
     animation: none !important;
     transition: none !important;

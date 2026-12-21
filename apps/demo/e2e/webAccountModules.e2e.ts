@@ -1,10 +1,10 @@
 // A module's chat with a web account, the gateway played: a TensorPass account without a plan gets the offer
 // to subscribe in the chat and in the search bar's answer, and is answered once the plan is active, the badge
-// names the plan's level in full on a phone, Sign out brings the connection step back, the question box grows
-// without a scrollbar for one line, an answer's addresses become short links above the site's own line under the
-// question box, an answer's code block scrolls inside the module on a phone and copies its code, and an OpenRouter
-// account with no credit left reads the address of its credits page beside Try again, then signs out to another
-// account.
+// names the plan's level in full on a phone, the account menu's sign out brings the connection step back, the
+// question box grows without a scrollbar for one line, an answer's addresses become short links above the site's own
+// line under the question box, an answer's code block scrolls inside the module on a phone and copies its code, and
+// an OpenRouter account with no credit left reads the address of its credits page beside Try again, then signs out
+// to another account.
 
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
@@ -75,7 +75,8 @@ test('on a phone the badge names the level in full, and Sign out brings the conn
   await ask(page, 'Another one');
   await expect(page.locator('.aic-answer')).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out of TensorPass' }).click();
   await expect(page.locator('.aic-question')).toHaveCount(0);
   await expect(page.getByText('Use your ChatGPT, Claude or Gemini plan here')).toBeVisible();
   await expect(page.locator('.aic-web').getByRole('button')).toHaveText(['Sign in with TensorPass',
@@ -185,7 +186,8 @@ test('an OpenRouter account with no credit left reads where to add credit and si
     + 'https://openrouter.ai/settings/credits, or sign out to connect another account.');
   await expect(error.getByRole('button')).toHaveText(['Try again']);
 
-  await page.locator('.aic-account').getByRole('button', { name: 'Sign out' }).click();
+  await page.locator('.aic-head').getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out of OpenRouter' }).click();
   await expect(page.locator('.aic-question')).toHaveCount(0);
   await expect(page.locator('.aic-web').getByRole('button')).toHaveText(['Sign in with OpenRouter']);
 });

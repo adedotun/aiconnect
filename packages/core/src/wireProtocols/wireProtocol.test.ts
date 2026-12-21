@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WalletRequestError } from '../walletProvider.ts';
-import { allowedToolUse, filePart, requestToolArguments } from './wireProtocol.ts';
+import { allowedToolUse, declaredToolChoice, filePart, requestToolArguments } from './wireProtocol.ts';
 
 test('tool call arguments the shared parser refuses are a request refused with a 400', () => {
   const refusals = [['null', 'not a JSON object'], ['[1,2]', 'not a JSON object'], ['{"q', 'not JSON']];
@@ -50,4 +50,18 @@ test('an allowed tool the request does not declare is refused with a 400 that na
     refused('The allowed tools name gone, lost, which the request does not declare'));
   assert.throws(() => allowedToolUse(undefined, 'auto', ['search']),
     refused('The allowed tools name search, which the request does not declare'));
+});
+
+test('a tool choice that names a tool the request does not declare is refused with a 400 that names it', () => {
+  const tools = [{ name: 'search', description: '', inputSchema: {} }];
+  assert.deepEqual(declaredToolChoice(tools, { name: 'search' }), { name: 'search' });
+  assert.equal(declaredToolChoice(undefined, 'required'), 'required');
+  assert.equal(declaredToolChoice(tools, undefined), undefined);
+  const refused = (name: string) => ({
+    name: 'WalletRequestError',
+    status: 400,
+    message: `The tool choice names ${name}, which the request does not declare`,
+  });
+  assert.throws(() => declaredToolChoice(tools, { name: 'reserve' }), refused('reserve'));
+  assert.throws(() => declaredToolChoice(undefined, { name: 'search' }), refused('search'));
 });

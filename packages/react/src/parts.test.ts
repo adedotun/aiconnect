@@ -64,7 +64,8 @@ test('PartsProvider gives the question box and a turn the words of the language,
   }
   assert.match(hostPage({ locale: 'en' }), /^<div class="aic-module aic-parts" dir="ltr">.*aria-label="Send"/);
   assert.match(hostPage({ locale: 'he' }), /^<div class="aic-module aic-parts" dir="rtl">/);
-  // A phone's keyboard labels its Enter key Send, since Enter sends the question.
+  // Rendered on the server, the box is a computer's, whose Enter sends, so a keyboard labels the key Send. A touch
+  // screen's keyboard names it a new line once the page runs in its browser (returnKey.e2e.ts).
   assert.match(hostPage({ locale: 'en' }), /<textarea[^>]* enterkeyhint="send"/i);
   assert.notEqual(builtInModuleMessages.he.send, builtInModuleMessages.en.send);
 });

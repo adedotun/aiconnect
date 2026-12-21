@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { McpToolSource } from '../mcpToolSource.ts';
+import { TaskChannel } from './taskChannel.ts';
 import { legacyTaskServer, listening, modernTaskServer, sessionedLegacyTaskServer } from './taskServers.testing.ts';
 
 const INTERRUPTED = 'Tool error: This action was interrupted. Its outcome is unknown; check before doing it again.';
@@ -145,7 +146,6 @@ test('a 2025-11-25 server with sessions resumes a page\'s call as interrupted, s
     const after = await sourceOn(url);
     assert.equal(await after.resume('report', 'c1'), INTERRUPTED);
     assert.equal(server.runs(), 1);
-    server.forget();
   });
 
 test('a call the source never started as a task resumes as null, at once and with no request', async (t) => {
@@ -210,6 +210,76 @@ test('a dropped subscription opens again and reads the task once more, so a stat
     assert.equal(server.gets(), 2);
   });
 
+// The failures of a request that never reached the server: a network that is down, and a gateway whose server is.
+const OUTAGES = [
+  ['the network is down', () => Promise.reject(new TypeError('fetch failed'))],
+  ['a gateway answers 503', () => Promise.resolve(new Response('Service Unavailable', { status: 503 }))],
+] as const;
+
+for (const [outage, fail] of OUTAGES) {
+  for (const method of ['subscriptions/listen', 'tasks/get']) {
+    test(`a task is followed to its result when ${outage} for ${method} as its dropped stream opens again`,
+      async (t) => {
+        openTab(t);
+        const server = modernTaskServer();
+        let failures = 0;
+        const source = new McpToolSource(await listening(server.http, t), 'reports', {
+          fetch: (url, init) => {
+            if (failures > 0 && String(init?.body).includes(`"${method}"`)) {
+              failures -= 1;
+              return fail();
+            }
+            return fetch(url, init);
+          },
+        });
+        const call = source.callTool('report', {});
+        await server.created;
+        await settle();
+        failures = 1;
+        server.dropStreams();
+        await settle();
+        server.finish('Done after the outage');
+        assert.equal(await call, 'Done after the outage');
+        assert.equal(failures, 0);
+        assert.equal(server.runs(), 1);
+      });
+  }
+}
+
+test('a server that stays out of reach is asked for the subscription six times more, then the outcome is unknown',
+  async (t) => {
+    openTab(t);
+    const server = modernTaskServer();
+    let listens = 0;
+    const source = new McpToolSource(await listening(server.http, t), 'reports', {
+      fetch: (url, init) => {
+        if (String(init?.body).includes('"subscriptions/listen"')) {
+          listens += 1;
+          // Each attempt fails 40 seconds later, as a connection that times out does: no stream stayed open, so the
+          // wait never starts the attempts again.
+          mock.timers.tick(40_000);
+          return Promise.reject(new TypeError('fetch failed'));
+        }
+        return fetch(url, init);
+      },
+    });
+    await source.listTools();
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    t.after(() => mock.timers.reset());
+    let outcome: unknown;
+    void source.callTool('report', {}).then((result) => {
+      outcome = result;
+    });
+    await server.created;
+    for (let turn = 0; turn < 20 && outcome === undefined; turn += 1) {
+      await arrived();
+      mock.timers.tick(8_000);
+    }
+    await arrived();
+    assert.equal(outcome, INTERRUPTED);
+    assert.equal(listens, 7);
+  });
+
 test('a server that refuses the subscription leaves the outcome unknown and is asked nothing in a loop', async (t) => {
   openTab(t);
   const server = modernTaskServer({ refusesListen: true });
@@ -257,5 +327,32 @@ test('a call to a server that offers tasks, silent for 60 seconds, is closed and
   assert.equal(await call, INTERRUPTED);
   await held.closed;
   assert.equal(server.runs(), 1);
+});
+
+test('a request whose signal aborts while the task channel starts sends nothing and rejects', async () => {
+  let sent = 0;
+  const channel = new TaskChannel({
+    url: new URL('https://mcp.example/mcp'),
+    fetch: async () => {
+      sent += 1;
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 'task:1', result: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+    clientInfo: { name: 'test', version: '0.1.0' },
+    protocolVersion: '2026-07-28',
+  });
+  const transport = (channel as unknown as { transport: { start: () => Promise<void> } }).transport;
+  let finishStart!: () => void;
+  transport.start = () => new Promise<void>((resolve) => {
+    finishStart = resolve;
+  });
+  const controller = new AbortController();
+  const call = channel.request('tools/call', { name: 'report', arguments: {} }, { signal: controller.signal });
+  controller.abort(new DOMException('Stopped by visitor', 'AbortError'));
+  finishStart();
+  await assert.rejects(call, { name: 'AbortError' });
+  assert.equal(sent, 0);
 });
 

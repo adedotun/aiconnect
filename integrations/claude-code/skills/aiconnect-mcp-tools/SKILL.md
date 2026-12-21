@@ -23,7 +23,7 @@ The full guide is on this site at `/docs/guides/mcp-tools` (Markdown at `/docs/g
 ## 1. Inventory what the server can do
 
 - **Routes in the codebase.** Read the route definitions: `app/**/route.ts` and server actions in Next.js, `router.get(...)` in Express or Fastify, `urls.py` in Django, `config/routes.rb` in Rails. Follow each route to the service function it calls.
-- **An OpenAPI description.** `node <skill>/scripts/openapi-inventory.mjs openapi.json` prints one row per operation. Convert YAML first with `npx js-yaml openapi.yaml > openapi.json`.
+- **An OpenAPI description.** `node <skill>/scripts/openapi-inventory.mjs openapi.json` prints one row per operation. Convert YAML first with `npx js-yaml openapi.yaml > openapi.json`. A parameter shown as `$ref …` is a reference the script could not read as a parameter, and stderr names it: read it in the description by hand.
 
 Sort every capability into one of four groups:
 

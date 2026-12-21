@@ -7,7 +7,9 @@
 // over the local connection the visitor starts with `handOverToApp` (localConnection/localConnection.ts).
 // In a browser without the wallet, the visitor can sign in on the page to OpenRouter, or to TensorPass's
 // plan when the site gave its site key (see webAccounts/webAccountSource.ts). The credential of such an
-// account lives in the site's own storage, where the site's scripts can read it.
+// account lives in the site's own storage, where the site's scripts can read it. Once the wallet is installed, such
+// an account keeps answering while the wallet does not connect the site, and once both can answer, the source the
+// visitor picked last answers (`answerWith`), the wallet when the visitor picked none (`sourceState`).
 // `fetch` lets the AI SDK a site already uses answer through the same connection.
 
 import type { ConnectedState, ConnectionState } from './connectionState.ts';
@@ -17,6 +19,7 @@ import { findWallet, presentWallet, walletHostOf, WalletRequestError } from './w
 import type { WalletHost, WalletLinkParams, WalletProvider, WalletRefusal } from './walletProvider.ts';
 import { visitorBrowser, walletInstallUrl } from './visitorBrowser.ts';
 import type { VisitorBrowser } from './visitorBrowser.ts';
+import { warnMissingSiteKey } from './missingSiteKey.ts';
 import { siteBeacon } from './siteBeacon.ts';
 import type { SiteEvent } from './siteBeacon.ts';
 import { WebAccountSource } from './webAccounts/webAccountSource.ts';
@@ -35,8 +38,9 @@ import type { WalletFetch } from './wireProtocols/walletFetch.ts';
 
 export type { ActiveWebKey, ConnectedState, ConnectionState, WebSignInFailure } from './connectionState.ts';
 
-// What a site sets on its client: its TensorPass site key, which offers the TensorPass plan's sign in to a
-// visitor without the wallet, and the models the web accounts answer with.
+// What a site sets on its client: its TensorPass site key, which turns on the free answers and the TensorPass plan's
+// sign in for a visitor without the wallet and lists the site in Explore, and the models the web accounts answer
+// with. A page whose client has no key gets a warning in its console (missingSiteKey.ts).
 export type AiConnectOptions = WebAccountOptions;
 
 // The options an OpenAI or Anthropic SDK client takes to answer through the wallet. The SDKs
@@ -59,6 +63,19 @@ const NOT_CONNECTED: Record<string, string> = {
   noWallet: 'AI Wallet is not installed in this browser, and no account is signed in on this site',
   disconnected: 'AI Wallet is not connected on this site',
 };
+
+// Which source answers once the page found the wallet (#248). A web account the site keeps answers while the wallet
+// does not connect the site, so answers never stop when a visitor installs the wallet. Once both can answer, the web
+// account answers when the visitor picked it, and the wallet otherwise; the state names the other source either way.
+export function sourceState(wallet: ConnectionState, web: ConnectionState, webPicked: boolean): ConnectionState {
+  if (web.status !== 'connected') {
+    return wallet;
+  }
+  if (wallet.status !== 'connected') {
+    return web;
+  }
+  return webPicked ? { ...web, otherSource: 'wallet' } : { ...wallet, otherSource: web.account };
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -155,6 +172,8 @@ export class AiConnect {
   private readonly web: WebAccountSource;
   // Set once the page knows the wallet is missing: the web accounts then make the state.
   private walletMissing = false;
+  // The state the wallet made, once it answered: `sourceState` reads it with the web accounts' state.
+  private walletState: ConnectionState | null = null;
   // The question `carryQuestion` keeps, and the listeners of `onCarriedQuestion` until the client reads the
   // question a hand over carried.
   private carried = '';
@@ -173,6 +192,7 @@ export class AiConnect {
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
     // which hands its answer to the page that opened it and closes.
     if (typeof window !== 'undefined' && this.web.takeCallback() !== 'window') {
+      warnMissingSiteKey(options.siteKey);
       this.announce = siteBeacon(options);
       this.announce('load');
       localConnection()?.watch(window);
@@ -211,6 +231,13 @@ export class AiConnect {
     return this.web.signOut();
   }
 
+  // Picks the source that answers this site while the wallet and a web account can both answer it (`otherSource`):
+  // 'web' for the account signed in on the page, 'wallet' for the wallet. The pick is kept in the site's storage
+  // beside the web sign in, so it holds on the next visits, and a sign out forgets it.
+  answerWith(source: 'wallet' | 'web'): void {
+    this.web.choose(source === 'web');
+  }
+
   get state(): ConnectionState {
     return this.current;
   }
@@ -235,11 +262,13 @@ export class AiConnect {
       this.walletGone();
       return;
     }
-    this.setState({ status: 'connecting' });
+    // Connecting the wallet picks it: once the site is connected, the wallet answers.
+    this.web.choose(false);
+    this.setWalletState({ status: 'connecting' });
     try {
       this.apply(wallet, (await wallet.request('connect', this.linkParams)) as WalletLink);
     } catch (error) {
-      this.setState(connectError(error));
+      this.setWalletState(connectError(error));
     }
   }
 
@@ -252,7 +281,7 @@ export class AiConnect {
     const wallet = await this.findWallet();
     await wallet?.request('disconnect');
     if (wallet) {
-      this.setState({ status: 'disconnected' });
+      this.setWalletState({ status: 'disconnected' });
     } else {
       this.walletGone();
     }
@@ -284,12 +313,16 @@ export class AiConnect {
   }
 
   private async settledReads(): Promise<ConnectionState> {
-    const state = await this.settledStatus();
-    if (state.status !== 'connected' || !state.account) {
-      return state;
+    for (;;) {
+      const state = await this.settledStatus();
+      if (state.status !== 'connected' || !state.account) {
+        return state;
+      }
+      await this.web.readsSettled();
+      if (!SETTLING.has(this.current.status)) {
+        return this.current;
+      }
     }
-    await this.web.readsSettled();
-    return this.current;
   }
 
   private settledStatus(): Promise<ConnectionState> {
@@ -323,12 +356,15 @@ export class AiConnect {
   // A wallet that announces itself once the page settled without one, as the TensorPass app's does when the
   // visitor comes back to Chrome from it, becomes the page's wallet.
   private walletArrived(wallet: WalletProvider | null | undefined): void {
-    if (!wallet?.isAIWallet || !this.walletMissing || this.current.status !== 'noWallet') {
+    if (!wallet?.isAIWallet || !this.walletMissing) {
       return;
     }
     this.walletMissing = false;
+    // A web account may be answering. Keep it available during the check and honour a sign out before the reply.
+    this.walletState = { status: 'checking' };
     this.wallet = Promise.resolve(this.adopt(wallet));
     void this.reconnect();
+    this.publish();
   }
 
   // A site the visitor already approved connects without asking anything.
@@ -339,10 +375,13 @@ export class AiConnect {
       return;
     }
     // A connect, a disconnect or a link notice during the check sets a newer state, which the check's answer
-    // must not overwrite.
-    const checked = this.current;
-    const link = await wallet.request('status', this.linkParams).catch((): WalletLink => ({ connected: false }));
-    if (this.current === checked) {
+    // must not overwrite. A wallet whose `request` throws before it returns a promise fails the check as a rejection
+    // does. AI Wallet's page script throws so on a page served over plain HTTP from a network address, where
+    // `crypto.randomUUID` is missing, and the page would stay on `checking` for good.
+    const checked = this.walletState;
+    const link = await (async () => wallet.request('status', this.linkParams))()
+      .catch((): WalletLink => ({ connected: false }));
+    if (this.walletState === checked) {
       this.apply(wallet, link as WalletLink);
     }
   }
@@ -362,22 +401,40 @@ export class AiConnect {
 
   private walletGone(): void {
     this.walletMissing = true;
-    this.setState(this.web.state());
+    this.publish();
   }
 
   private webChanged(): void {
+    this.publish();
+  }
+
+  private setWalletState(state: ConnectionState): void {
+    this.walletState = state;
+    this.publish();
+  }
+
+  // The state the page shows: the web accounts' without the wallet, and with it, the source `sourceState` picks once
+  // the wallet answered its status check.
+  private publish(): void {
     if (this.walletMissing) {
       this.setState(this.web.state());
+    } else if (this.walletState) {
+      const web = this.web.state();
+      // A late wallet must leave a sign in already on screen there until the visitor finishes or cancels it.
+      if (this.current.status === 'signingIn' && web.status === 'signingIn') {
+        return;
+      }
+      this.setState(sourceState(this.walletState, web, this.web.chosen()));
     }
   }
 
   private apply(wallet: WalletProvider, link: WalletLink): void {
     if (!link.connected) {
-      this.setState({ status: 'disconnected' });
+      this.setWalletState({ status: 'disconnected' });
       return;
     }
     const dictation = walletDictation(wallet, link);
-    this.setState({
+    this.setWalletState({
       status: 'connected',
       providerName: link.providerName,
       model: link.model,

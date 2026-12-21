@@ -27,6 +27,16 @@
   box-shadow: 0 0 0 1px var(--aic-focus), 0 0 0 4px var(--aic-cyan-faint);
 }
 
+/* Forced colours, such as Windows High Contrast, take the ring's box shadow away and give the edge the same
+   system colour at rest and in focus, so the box draws its focus as an outline there instead. The outline
+   reaches as far as the ring, 4px past the edge, and takes the system's colour for a selected item. */
+@media (forced-colors: active) {
+  .aic-field:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 .aic-field-input {
   flex: 1;
   align-self: center;

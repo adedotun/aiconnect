@@ -274,6 +274,25 @@ test('a code span of two backticks or more holds single backticks, and shows non
   assert.equal(shown(inlineRuns('```a``b`c``` ``')), '<code>a``b`c</code> ``');
 });
 
+test('an asterisk inside a code span neither ends bold or italic words nor opens any', () => {
+  // A model writes a file pattern or a query in code inside bold words, and the code span is read first.
+  assert.deepEqual(inlineRuns('**Match `*.ts` files** first'), [
+    {
+      kind: 'strong',
+      runs: [{ kind: 'text', text: 'Match ' }, { kind: 'code', text: '*.ts' }, { kind: 'text', text: ' files' }],
+    },
+    { kind: 'text', text: ' first' },
+  ]);
+  assert.equal(shown(inlineRuns('*Run `ls *` now*')), '<em>Run <code>ls *</code> now</em>');
+  assert.equal(shown(inlineRuns('**`a*b`** and *`c**d`*')),
+    '<strong><code>a*b</code></strong> and <em><code>c**d</code></em>');
+  // Bold words that close only inside a code span stay text, and the span is drawn.
+  assert.equal(shown(inlineRuns('**a `b** c`')), '**a <code>b** c</code>');
+  // A backslash inside a span escapes nothing, and a run that closes nothing holds no asterisk.
+  assert.equal(shown(inlineRuns('**Open `C:\\*` now**')), '<strong>Open <code>C:\\*</code> now</strong>');
+  assert.equal(shown(inlineRuns('**a `b** c')), '<strong>a `b</strong> c');
+});
+
 test('a mark the stream has not closed yet stays plain text', () => {
   assert.deepEqual(inlineRuns('Try ***Pira'), [{ kind: 'text', text: 'Try ***Pira' }]);
   assert.deepEqual(inlineRuns('Try **Pira'), [{ kind: 'text', text: 'Try **Pira' }]);
