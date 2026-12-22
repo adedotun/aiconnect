@@ -27,6 +27,32 @@ test('a tool choice Anthropic would refuse is refused with a 400, where it read 
   }
 });
 
+test('a tool choice or an output format that is not an object is refused with a 400 that names the field', () => {
+  const refused: [Record<string, unknown>, string][] = [
+    [{ tool_choice: 'auto' }, 'tool_choice'],
+    [{ tool_choice: ['auto'] }, 'tool_choice'],
+    [{ output_config: 'json_schema' }, 'output_config'],
+    [{ output_config: { format: 'json_schema' } }, 'output_config.format'],
+    [{ output_format: 'json_schema' }, 'output_format'],
+  ];
+  for (const [field, name] of refused) {
+    const refusal = { status: 400, message: `The field ${name} of the request is not an object` };
+    assert.throws(() => read({ messages: QUESTION, ...field }), refusal, JSON.stringify(field));
+  }
+});
+
+test('a tool choice or an output format without its type is refused with a 400 that says so', () => {
+  const refusals: [Record<string, unknown>, string][] = [
+    [{ tool_choice: {} }, 'AI Wallet does not take a tool choice without a type'],
+    [{ tool_choice: { type: 7 } }, 'AI Wallet does not take a tool choice without a type'],
+    [{ output_config: { format: {} } }, 'AI Wallet does not take an output format without a type'],
+    [{ output_format: { schema: {} } }, 'AI Wallet does not take an output format without a type'],
+  ];
+  for (const [field, message] of refusals) {
+    assert.throws(() => read({ messages: QUESTION, ...field }), { status: 400, message }, JSON.stringify(field));
+  }
+});
+
 test('a system message among the messages gives instructions at its place, where it read as the visitor\'s', () => {
   const signedIn = 'The visitor is signed in. Never quote member prices.';
   const conversation = (system: Record<string, unknown>) => read({

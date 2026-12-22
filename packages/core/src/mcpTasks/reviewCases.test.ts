@@ -71,7 +71,6 @@ test('F1b: a page that loads again on a 2025-11-25 server with sessions reads it
   const outcome = await after.resume('report', 'c1');
   assert.equal(server.runs(), 1);
   assert.equal(outcome, INTERRUPTED, `got: ${String(outcome)}`);
-  server.forget();
 });
 
 // ---------- A configurable 2026-07-28 tasks server for findings 2 to 4 ----------

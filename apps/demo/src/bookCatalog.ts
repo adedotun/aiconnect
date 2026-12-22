@@ -35,7 +35,8 @@ export const SEARCH_BOOKS = 'search_books';
 export const BOOK_TOOLS: ToolDefinition[] = [
   {
     name: SEARCH_BOOKS,
-    description: 'Find books in the catalog by mood and maximum length.',
+    // A model asked for the whole catalog would otherwise search mood by mood (#586).
+    description: 'Find books in the catalog by mood and maximum length. With no arguments it lists every book.',
     // The search only reads the catalog, so a chat with tool approval runs it with no card.
     annotations: { readOnlyHint: true },
     inputSchema: {

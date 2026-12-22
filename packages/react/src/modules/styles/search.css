@@ -31,6 +31,15 @@
   box-shadow: 0 0 0 1px var(--aic-focus), 0 0 0 4px var(--aic-cyan-faint);
 }
 
+/* Forced colours take the ring's box shadow away and give the edge the same system colour at rest and in
+   focus, so the bar draws its focus as an outline there instead, as the question box does (composer.css). */
+@media (forced-colors: active) {
+  .aic-search-bar:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 .aic-search-bar > svg {
   flex: none;
 }
@@ -92,6 +101,11 @@
   color: var(--aic-ink);
 }
 
+/* Why a dictation failed, under the bar: the module's grid spaces it. */
+.aic-search .aic-composer-note {
+  margin: 0 4px;
+}
+
 .aic-search .aic-suggestions {
   display: flex;
   flex-wrap: wrap;
@@ -137,10 +151,15 @@
   width: 100%;
 }
 
-/* The connection step sits in the card itself, with no ground of its own. */
+/* The connection step sits in the card itself, with no ground of its own. Without the wallet it shares the ground
+   of its card with the sign ins, so its words and its buttons keep the 16 pixel sides of the sign ins under them. */
 .aic-search-result .aic-note[data-compact] {
   padding: 0;
   background: none;
+}
+
+.aic-search-result .aic-connect-card > .aic-note[data-compact] {
+  padding: 14px 16px 12px;
 }
 
 .aic-search-foot {

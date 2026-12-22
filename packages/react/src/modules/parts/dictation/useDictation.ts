@@ -5,11 +5,12 @@
 // timer either way, and the recording ends on its own after 15 seconds of silence or 2 minutes, or once the
 // browser's recognition will not go on listening.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { Dictation, DictationEvent } from '@tensorpass/aiconnect';
 import type { ModuleMessages } from '../../../messages.ts';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
+import { ModuleLayer } from '../../moduleLayer.ts';
 import { startCapture } from './audioCapture.ts';
 import { recognitionClass, startBrowserSpeech } from './browserSpeech.ts';
 import { dictationLanguage } from './dictationLanguage.ts';
@@ -19,7 +20,8 @@ import {
 } from './recording.ts';
 import type { Recording } from './recording.ts';
 
-export type DictationStatus = 'idle' | 'listening' | 'transcribing';
+// `opening` lasts until the browser gives the microphone, as while its permission prompt waits for the visitor.
+export type DictationStatus = 'idle' | 'opening' | 'listening' | 'transcribing';
 
 // The levels the waveform draws, the newest last.
 export const WAVE_BARS = 40;
@@ -74,6 +76,8 @@ interface OpenOptions {
   dictation: Dictation | null;
   language: string;
   onFrame: (pcm: Int16Array, level: number) => void;
+  // The microphone is open, so what the visitor says is heard from here on.
+  onOpen: () => void;
   write: (text: string) => void;
   fail: (reason: unknown, expected: Recording) => void;
   // Stops the recording as the visitor's Done does, once it ends on its own.
@@ -110,6 +114,7 @@ function onAccountEvent(recording: Recording, options: OpenOptions) {
 function openRecording(recording: Recording, options: OpenOptions): Promise<boolean> {
   const { dictation, language } = options;
   return beginRecording(recording, () => startCapture({ onFrame: options.onFrame }), () => {
+    options.onOpen();
     if (dictation) {
       const onEvent = onAccountEvent(recording, options);
       recording.session = dictation.start({ language }, onEvent, recording.controller.signal);
@@ -142,6 +147,20 @@ function useRecordingEnd(recordingRef: RefObject<Recording | null>, reset: () =>
   return { error, setError, end, fail };
 }
 
+// A module that hides keeps its conversation mounted (moduleLayer.ts), so a recording that still listens ends here
+// as Cancel ends it: the microphone never listens while the visitor cannot see that it does, however the module was
+// closed. After Done the microphone is already closed and the words are being written, so they land in the question
+// box for the next opening.
+function useEndWhenHidden(recordingRef: RefObject<Recording | null>, end: () => void) {
+  const { shown } = useContext(ModuleLayer);
+  useEffect(() => {
+    const recording = recordingRef.current;
+    if (!shown && recording && !recording.stopping) {
+      end();
+    }
+  }, [shown, end, recordingRef]);
+}
+
 export function useDictation(dictation: Dictation | null, onFinal: (text: string) => void) {
   const { locale } = useModuleCopy();
   const { view, written, write, level, status, reset } = useDictationView();
@@ -166,11 +185,14 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
       return;
     }
     setError(null);
-    status('listening');
+    status('opening');
     const current = newRecording();
     recording.current = current;
     const language = dictationLanguage(locale, navigator.languages);
-    const options = { dictation, language, onFrame, write, fail, autoStop: () => autoStop.current() };
+    const options = {
+      dictation, language, onFrame, onOpen: () => status('listening'), write, fail,
+      autoStop: () => autoStop.current(),
+    };
     await openRecording(current, options).catch((reason: unknown) => fail(reason, current));
     if (current.controller.signal.aborted) {
       releaseRecording(current);
@@ -200,6 +222,7 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
   useEffect(() => {
     autoStop.current = () => void stop();
   }, [stop]);
+  useEndWhenHidden(recording, end);
 
   return { ...view, error, start, stop, cancel: end, dismissError: () => setError(null) };
 }

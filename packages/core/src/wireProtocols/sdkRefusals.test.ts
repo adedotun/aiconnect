@@ -57,6 +57,7 @@ test('null tool_choice is ignored and unsupported object tool_choice returns 400
   await client.chat.completions.create({
     model: 'x',
     messages: [{ role: 'user', content: 'Hi' }],
+    tools: [{ type: 'function', function: { name: 'weather' } }],
     tool_choice: { type: 'function', function: { name: 'weather' } },
   });
   assert.deepEqual(wallet.requests[2].options?.toolChoice, { name: 'weather' });
@@ -72,6 +73,66 @@ test('null tool_choice is ignored and unsupported object tool_choice returns 400
   });
   assert.equal(badChoice.status, 400);
 });
+
+test('a tool choice that names a tool the request does not declare gets a 400, and the wallet is asked nothing',
+  async () => {
+    const wallet = scriptedWallet(textReply('Chat'), textReply('Responses'), textReply('Anthropic'));
+    const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const anthropic = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const parameters = { type: 'object' as const, properties: {} };
+    const messages = [{ role: 'user' as const, content: 'Find a book' }];
+    const undeclared = 'The tool choice names reserve_book, which the request does not declare';
+    const refused = (error: { status?: number; message?: string }) => (
+      error.status === 400 && Boolean(error.message?.includes(undeclared))
+    );
+    await assert.rejects(openai.chat.completions.create({
+      model: 'x', messages,
+      tools: [{ type: 'function', function: { name: 'search_books', parameters } }],
+      tool_choice: { type: 'function', function: { name: 'reserve_book' } },
+    }), refused);
+    await assert.rejects(openai.responses.create({
+      model: 'x', input: 'Find a book',
+      tools: [{ type: 'function', name: 'search_books', parameters, strict: false }],
+      tool_choice: { type: 'function', name: 'reserve_book' },
+    }), refused);
+    await assert.rejects(anthropic.messages.create({
+      model: 'x', max_tokens: 100, messages,
+      tools: [{ name: 'search_books', input_schema: parameters }],
+      tool_choice: { type: 'tool', name: 'reserve_book' },
+    }), refused);
+    assert.equal(wallet.requests.length, 0);
+  });
+
+test('a tool choice whose name is not a text gets a 400 that names the field, and the wallet is asked nothing',
+  async () => {
+    const wallet = scriptedWallet();
+    const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const anthropic = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+    const parameters = { type: 'object' as const, properties: {} };
+    const messages = [{ role: 'user' as const, content: 'Find a book' }];
+    const refused = (field: string) => (error: { status?: number; message?: string }) => (
+      error.status === 400 && Boolean(error.message?.includes(`The field ${field} of the request is not a text`))
+    );
+    // `{ toString: null }` cannot be turned into a text at all, and `['search_books']` turns into a declared name.
+    for (const name of [{ toString: null }, 7, ['search_books']] as unknown as string[]) {
+      await assert.rejects(openai.chat.completions.create({
+        model: 'x', messages,
+        tools: [{ type: 'function', function: { name: 'search_books', parameters } }],
+        tool_choice: { type: 'function', function: { name } },
+      }), refused('tool_choice.function.name'));
+      await assert.rejects(openai.responses.create({
+        model: 'x', input: 'Find a book',
+        tools: [{ type: 'function', name: 'search_books', parameters, strict: false }],
+        tool_choice: { type: 'function', name },
+      }), refused('tool_choice.name'));
+      await assert.rejects(anthropic.messages.create({
+        model: 'x', max_tokens: 100, messages,
+        tools: [{ name: 'search_books', input_schema: parameters }],
+        tool_choice: { type: 'tool', name },
+      }), refused('tool_choice.name'));
+    }
+    assert.equal(wallet.requests.length, 0);
+  });
 
 test('the OpenAI SDK gets a 400 for an answer in audio, and the wallet is asked nothing', async () => {
   const wallet = scriptedWallet();
@@ -111,6 +172,44 @@ test('a request for logprobs gets a 400 from the OpenAI and Google SDKs, and the
   await assert.rejects(google.models.generateContent({
     model: 'gemini-anything', contents: 'Hi', config: { responseLogprobs: true, logprobs: 3 },
   }), (error) => (error as { status?: number }).status === 400);
+  assert.equal(wallet.requests.length, 0);
+});
+
+test('a tool choice whose type, mode or allowed tool is not a text gets a 400 that names the field', async () => {
+  const wallet = scriptedWallet();
+  const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const parameters = { type: 'object' as const, properties: {} };
+  const chat = (choice: unknown) => openai.chat.completions.create({
+    model: 'x', messages: [{ role: 'user', content: 'Hi' }],
+    tools: [{ type: 'function', function: { name: 'look', parameters } }],
+    tool_choice: choice as OpenAI.Chat.ChatCompletionToolChoiceOption,
+  });
+  const responses = (choice: unknown) => openai.responses.create({
+    model: 'x', input: 'Hi', tools: [{ type: 'function', name: 'look', parameters, strict: false }],
+    tool_choice: choice as OpenAI.Responses.ResponseCreateParams['tool_choice'],
+  });
+  const chatAllowed = (mode: unknown, tool: unknown) => chat({
+    type: 'allowed_tools', allowed_tools: { mode, tools: [tool] },
+  });
+  const responsesAllowed = (mode: unknown, tool: unknown) => responses({ type: 'allowed_tools', mode, tools: [tool] });
+  // A value with no toString threw a TypeError where a refusal quoted it, a 500 the SDK sent three times.
+  for (const value of [{ toString: null }, 7, ['look']]) {
+    const cases: [() => Promise<unknown>, string][] = [
+      [() => chat({ type: value }), 'tool_choice.type'],
+      [() => chatAllowed(value, { type: 'function', function: { name: 'look' } }), 'allowed_tools.mode'],
+      [() => chatAllowed('auto', { type: value, function: { name: 'look' } }), 'allowed_tools.tools.type'],
+      [() => chatAllowed('auto', { type: 'function', function: { name: value } }), 'allowed_tools.tools.function.name'],
+      [() => responses({ type: value, name: 'look' }), 'tool_choice.type'],
+      [() => responsesAllowed(value, { type: 'function', name: 'look' }), 'tool_choice.mode'],
+      [() => responsesAllowed('auto', { type: value, name: 'look' }), 'tool_choice.tools.type'],
+      [() => responsesAllowed('auto', { type: 'function', name: value }), 'tool_choice.tools.name'],
+    ];
+    for (const [asked, field] of cases) {
+      const refused = `The field ${field} of the request is not a text`;
+      const named = (error: unknown) => error instanceof OpenAI.BadRequestError && error.message.includes(refused);
+      await assert.rejects(asked(), named, `${field} ${JSON.stringify(value)}`);
+    }
+  }
   assert.equal(wallet.requests.length, 0);
 });
 

@@ -34,7 +34,9 @@ export type ConnectionState =
   // `account` names the web account that answers; it is absent when the wallet answers. `reads` says what
   // the model reads besides text, when the wallet or OpenRouter's catalog says it; `dictation` is there when the
   // account transcribes the visitor's voice. `toolImages` is true when the wallet, or the page for an OpenRouter
-  // account, takes images inside a tool result.
+  // account, takes images inside a tool result. `otherSource` is there when the wallet and a web account signed in on
+  // the page can both answer the site: `'wallet'` while the web account answers, or the web account while the wallet
+  // answers. `AiConnect.answerWith` switches between them.
   | {
     status: 'connected';
     providerName: string;
@@ -44,6 +46,7 @@ export type ConnectionState =
     reads?: ReadableParts;
     dictation?: Dictation;
     toolImages?: boolean;
+    otherSource?: 'wallet' | WebAccountId;
   }
   // `code` says what failed, which the site words for the visitor (failures.ts).
   | { status: 'error'; message: string; reason?: WalletRefusal; code?: WalletFailureCode };

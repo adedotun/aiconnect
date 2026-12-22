@@ -27,6 +27,22 @@
   min-width: 0;
 }
 
+/* The open panel, popup and full page sit in the browser's top layer as manual popovers (topLayer.ts), above the
+   page in the order they opened, whatever --aic-layer says. This rule undoes the box the browser gives a popover
+   (centred, fit to its content, with a margin, a border, a padding, a scrollbar and the system's colours). It has
+   no specificity, so each form's own rules below keep their placement. */
+:where(.aic-panel, .aic-popup, .aic-page) {
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+}
+
 /* The panel, the popup and the full page take the focus as a whole to hold the keyboard. They are
    containers, so they draw no focus ring, whatever focus rule the site sets for its own controls. */
 :is(.aic-panel, .aic-popup, .aic-page):focus {
@@ -79,15 +95,17 @@
   animation: aic-pop-in 240ms var(--aic-m-ease);
 }
 
-.aic-popup[dir='rtl'] {
+/* :where() keeps the weight of .aic-popup, so the phone rule below, which comes later, still covers the screen in
+   Hebrew and Arabic, and a site's rule of one class loaded after this stylesheet still wins over both. */
+.aic-popup:where([dir='rtl']) {
   right: auto;
   left: 20px;
   transform-origin: bottom left;
 }
 
 /* The full page AI mode: one column on the page's ground, the conversation in the middle. It covers the whole
-   screen, so it sits above a panel or a popup of the same page that was opened before it, and under the
-   lightbox of its own images. */
+   screen, and sits under the lightbox of its own images. Its z-index places it where the browser has no popover;
+   in the top layer it sits above a panel or a popup opened before it. */
 .aic-page {
   position: fixed;
   inset: var(--aic-viewport-top, 0px) 0 auto;

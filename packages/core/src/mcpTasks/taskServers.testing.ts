@@ -337,6 +337,16 @@ function legacyControls(store: InMemoryTaskStore, created: Resolvers<string>,
   };
 }
 
+// The HTTP server of a 2025-11-25 server. The SDK's server answers `tasks/result` by reading the task again every
+// second until the task ends, and goes on reading after the client left and after the HTTP server closed. Forgetting
+// every task as the HTTP server closes ends those reads, so a test that fails while its task works leaves no timer
+// that keeps its process alive.
+function legacyHttp(answer: (request: Request) => Promise<Response>, store: InMemoryTaskStore): Server {
+  const http = createServer(toNodeHandler({ fetch: answer }));
+  http.on('close', () => store.cleanup());
+  return http;
+}
+
 // A server of the 2025-11-25 revision, the SDK's own with a task store shared by every request, whose tool `report`
 // may run as a task. It keeps no session, so a page that loads again reaches the tasks of the page before.
 export function legacyTaskServer(): TaskServer {
@@ -356,7 +366,7 @@ export function legacyTaskServer(): TaskServer {
     return transport.handleRequest(request);
   };
   const controls = legacyControls(store, created, counts);
-  return { http: createServer(toNodeHandler({ fetch: answer })), ...controls };
+  return { http: legacyHttp(answer, store), ...controls };
 }
 
 // A server of the 2025-11-25 revision with a session per client, the SDK's default: its task store binds each task to
@@ -385,7 +395,7 @@ export function sessionedLegacyTaskServer(): TaskServer {
     return transport.handleRequest(request);
   };
   const controls = legacyControls(store, created, counts);
-  return { http: createServer(toNodeHandler({ fetch: answer })), ...controls };
+  return { http: legacyHttp(answer, store), ...controls };
 }
 
 // The server's address once it listens. The test closes it as it ends.

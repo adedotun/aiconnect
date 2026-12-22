@@ -114,3 +114,55 @@ test('a tool message\'s text parts reach the model a part to a line, so `42` and
     role: 'tool', toolCallId: 'call_1', name: 'search', content: 'open orders: 42\nclosed orders: 17',
   });
 });
+
+test('null or omitted tool description and parameters default to empty string and empty schema', () => {
+  const tools = [
+    { type: 'function', function: { name: 'omitted' } },
+    { type: 'function', function: { name: 'null_desc', description: null } },
+    { type: 'function', function: { name: 'null_params', parameters: null } },
+    { type: 'function', function: { name: 'both_null', description: null, parameters: null } },
+  ];
+  const read = openAiChat.read({ messages: [{ role: 'user', content: 'Hi' }], tools }, URL_CHAT).request;
+  assert.deepEqual(read.tools, [
+    { name: 'omitted', description: '', inputSchema: { type: 'object', properties: {} } },
+    { name: 'null_desc', description: '', inputSchema: { type: 'object', properties: {} } },
+    { name: 'null_params', description: '', inputSchema: { type: 'object', properties: {} } },
+    { name: 'both_null', description: '', inputSchema: { type: 'object', properties: {} } },
+  ]);
+});
+
+test('a tool choice word OpenAI does not take is refused with a 400 that names it, where the wallet got it', () => {
+  const read = (toolChoice: unknown) => openAiChat.read(
+    { messages: [{ role: 'user', content: 'Find me a book' }], tools: TOOLS, tool_choice: toolChoice },
+    URL_CHAT,
+  ).request.options?.toolChoice;
+  for (const word of ['auto', 'none', 'required']) {
+    assert.equal(read(word), word);
+  }
+  for (const word of ['any', 'requried', 'constructor']) {
+    const refusal = { status: 400, message: `AI Wallet does not take the ${word} tool choice` };
+    assert.throws(() => read(word), refusal, word);
+  }
+});
+
+test('a response format other than text, json_object or json_schema is refused with a 400', () => {
+  const messages = [{ role: 'user', content: 'Hi' }];
+  const formatOf = (responseFormat: unknown) => (
+    openAiChat.read({ messages, response_format: responseFormat }, URL_CHAT).request.options?.responseFormat
+  );
+  assert.equal(formatOf({ type: 'text' }), undefined);
+  assert.equal(formatOf(null), undefined);
+  assert.deepEqual(formatOf({ type: 'json_object' }), { type: 'json' });
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  assert.deepEqual(formatOf({ type: 'json_schema', json_schema: { name: 'city', schema } }),
+    { type: 'json', name: 'city', schema });
+  for (const format of [{ type: 'xml' }, 'json', [], {}, { type: 7 }, { type: { toString: null } }]) {
+    assert.throws(() => formatOf(format), { status: 400 }, JSON.stringify(format));
+  }
+  assert.throws(() => formatOf({ type: 'xml' }), {
+    status: 400, message: 'AI Wallet does not take the xml response format',
+  });
+  assert.throws(() => formatOf({ type: { toString: null } }), {
+    status: 400, message: 'The field response_format.type of the request is not a text',
+  });
+});

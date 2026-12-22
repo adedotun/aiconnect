@@ -1,7 +1,9 @@
 // Where a web account's credential lives: the site's own localStorage, for this origin only, under one
 // key. Every script of the site's pages can read it, which the AI Wallet's accounts are kept from: the
 // wallet holds those in the extension. Signing out removes it. A browser that refuses storage, such as a
-// private window with storage blocked, keeps the credential for the page's life only.
+// private window with storage blocked, keeps the credential for the page's life only. Beside it, under its own
+// key, the store keeps whether the visitor picked the web account to answer the site while the wallet can answer
+// it too (client.ts), and signing out forgets that choice with the credential.
 
 export type WebAccountId = 'tensorpass' | 'openrouter';
 
@@ -29,6 +31,8 @@ export interface KeyValueStorage {
 }
 
 export const WEB_ACCOUNT_KEY = 'aiconnect:web-account';
+export const WEB_CHOICE_KEY = 'aiconnect:answers-with';
+const WEB_CHOICE = 'web';
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
@@ -74,6 +78,7 @@ function pageStorage(): KeyValueStorage | null {
 
 export class WebAccountStore {
   private memory: WebCredential | null = null;
+  private memoryChosen = false;
   // Set once the browser refuses storage: the credential then lives in this page alone.
   private memoryOnly: boolean;
   private readonly storage: KeyValueStorage | null;
@@ -110,10 +115,40 @@ export class WebAccountStore {
 
   forget(): void {
     this.memory = null;
+    this.choose(false);
     try {
       this.storage?.removeItem(WEB_ACCOUNT_KEY);
     } catch {
       // Nothing was stored.
+    }
+  }
+
+  // Whether the visitor picked the web account over the wallet for this site.
+  chosen(): boolean {
+    if (this.memoryOnly || !this.storage) {
+      return this.memoryChosen;
+    }
+    try {
+      return this.storage.getItem(WEB_CHOICE_KEY) === WEB_CHOICE;
+    } catch {
+      return this.memoryChosen;
+    }
+  }
+
+  // Keeps the choice of the web account, or forgets it, which leaves the wallet to answer.
+  choose(web: boolean): void {
+    this.memoryChosen = web;
+    if (this.memoryOnly || !this.storage) {
+      return;
+    }
+    try {
+      if (web) {
+        this.storage.setItem(WEB_CHOICE_KEY, WEB_CHOICE);
+      } else {
+        this.storage.removeItem(WEB_CHOICE_KEY);
+      }
+    } catch {
+      // The choice holds for the page's life.
     }
   }
 

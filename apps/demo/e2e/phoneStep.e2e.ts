@@ -95,7 +95,8 @@ test.describe('Chrome on an iPhone with iOS 17', () => {
     const address = `${ORIGIN}/?module=inline`;
     await page.goto(address);
     await page.locator('textarea[name=question]').fill(DRAFT);
-    await page.keyboard.press('Enter');
+    // On a phone Return adds a line, and the send button sends.
+    await page.getByRole('button', { name: 'Send' }).tap();
     await expect(page.getByRole('link', { name: 'Open in Safari' }))
       .toHaveAttribute('href', `x-safari-${address}#aiconnect-draft=${encodeURIComponent(DRAFT)}`);
     await expect(page.getByRole('link', { name: 'Open in AI Wallet' }))

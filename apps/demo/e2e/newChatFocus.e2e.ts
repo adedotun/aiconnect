@@ -17,7 +17,8 @@ async function askOnce(page: Page, module: string, tap: boolean) {
   }
   const field = page.getByRole('textbox', { name: 'Ask a question' });
   await field.fill('A calm book');
-  await field.press('Enter');
+  // On a touch screen Return adds a line, and the send button sends.
+  await (tap ? page.getByRole('button', { name: 'Send' }).tap() : field.press('Enter'));
   await expect(page.locator('.aic-question')).toHaveCount(1);
   return field;
 }

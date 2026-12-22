@@ -6,11 +6,18 @@ The React components and hooks of AI Connect: the connect window, a chat with yo
 npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 ```
 
+Every site needs its TensorPass site key, which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. `npx @tensorpass/aiconnect site-key <domain>` creates it ([the site key](https://github.com/tensorpass/aiconnect#the-site-key)). A page whose client has no key writes a warning to the browser's console.
+
 ```tsx
+import { AiConnect } from '@tensorpass/aiconnect';
 import { AiConnectProvider, AiChatPanel } from '@tensorpass/aiconnect-react';
 import '@tensorpass/aiconnect-react/styles.css';
 
-<AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
+const client = new AiConnect({ siteKey: 'tpk_...' });
+
+<AiConnectProvider client={client}>
+  <AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
+</AiConnectProvider>
 ```
 
 `credit` draws the TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, and leaves it out inside the TensorPass app's own browser (`client.walletHost` is `'app'`); a page in Chrome on Android that the app answers over the local connection (`'local'`) keeps it. `footer` adds your own line beside it.

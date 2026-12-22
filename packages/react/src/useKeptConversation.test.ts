@@ -56,7 +56,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 // running answer, the guard's ref and state and the turns; whether the page took the conversation back follows the
 // ref of the conversation's approvals, the count of its restarts, the ref of the turns as written last, the ref of
 // where each turn's messages begin, the ref of whether the chat left the page and the three refs of the kept
-// conversation: whether the page connected, whether this chat holds the key, and the latest values of the hook.
+// conversation: what answered the page, whether this chat holds the key, and the latest values of the hook.
 const turnsCell = 5;
 const restoredCell = 16;
 
@@ -80,6 +80,9 @@ const keptShop = JSON.stringify({
     { role: 'assistant', content: `Try [Piranesi](${PIRANESI}).` },
   ]],
 });
+
+// What an earlier page kept, answered by another account or by the free answers.
+const keptBy = (fields: object) => JSON.stringify({ ...JSON.parse(keptShop) as object, ...fields });
 
 test('a chat takes back an earlier page\'s conversation, under this page\'s instructions and links', async (t) => {
   const tab = openTab(t);
@@ -123,21 +126,23 @@ test('a chat keeps each exchange once its answer ends, and New chat forgets it',
 
 // A page that has not connected yet as it loads: `disconnected` for a wallet that is locked, which answers `status`
 // as it does for a site the visitor never approved, or `noWallet` for an Android phone whose TensorPass app has not
-// answered yet. The page connects to `link` once `tell` gives it the client's next state, as the link notice of the
-// unlock, or the app's answer, does.
-function unconnectedPage(status: 'disconnected' | 'noWallet',
+// answered yet; `free` is `noWallet` on a site with a site key, whose free answers answer the page meanwhile. The page
+// connects to `link` once `tell` gives it the client's next state, as the link notice of the unlock, or the app's
+// answer, does.
+function unconnectedPage(status: 'disconnected' | 'noWallet' | 'free',
   link: Partial<ConnectionState & { status: 'connected' }> = {}) {
   const { session } = bookSession();
   connect(session, link);
   const { client } = cells.context as { client: AiConnect & { state: ConnectionState } };
   const connected = client.state;
+  const free: ConnectionState = { status: 'noWallet', free: { session, left: 2 } };
   let follow: (state: ConnectionState) => void = () => undefined;
-  client.state = { status };
+  client.state = status === 'free' ? free : { status };
   Object.assign(client, { settledState: async () => client.state, subscribe: (listener: typeof follow) => {
     follow = listener;
     return () => undefined;
   } });
-  return { connected, tell: (state: ConnectionState) => follow(client.state = state) };
+  return { connected, free, tell: (state: ConnectionState) => follow(client.state = state) };
 }
 
 for (const status of ['noWallet', 'disconnected'] as const) {
@@ -193,8 +198,7 @@ test('a page that loads before the TensorPass app answers keeps the conversation
 
 test('a sign out of the web account that connected the page forgets the conversation', async (t) => {
   const tab = openTab(t);
-  const signedIn = JSON.stringify({ ...JSON.parse(keptShop) as object, account: 'openrouter' });
-  tab.set(SHOP, signedIn);
+  tab.set(SHOP, keptBy({ account: 'openrouter' }));
   const { connected, tell } = unconnectedPage('noWallet', { account: 'openrouter' });
   useRenderedChat(options);
   await settle();
@@ -209,6 +213,70 @@ test('a sign out of the web account that connected the page forgets the conversa
   await settle();
   assert.equal(tab.size, 0, 'the page keeps nothing once no AI answers it');
 });
+
+test('the free answers keep what they answer for the next page they answer, past their end', async (t) => {
+  const tab = openTab(t);
+  const { tell } = unconnectedPage('free');
+  const chat = useRenderedChat(options);
+  await settle();
+  await chat.send('Which book next?');
+  useRenderedChat(options);
+  await settle();
+  assert.equal(tab.has(SHOP), true, 'the free conversation is kept in the tab');
+  tell({ status: 'noWallet', free: { left: 0, ended: 'free_used' } });
+  useRenderedChat(options);
+  await settle();
+  unconnectedPage('free');
+  useRenderedChat(options);
+  await settle();
+  const next = useRenderedChat(options);
+  assert.equal(next.restored, true);
+  assert.deepEqual(next.turns.map(({ question }) => question), ['Which book next?']);
+});
+
+test('a sign out that leaves the free answers answering keeps nothing of the account\'s conversation until New chat',
+  async (t) => {
+    const tab = openTab(t);
+    tab.set(SHOP, keptBy({ account: 'openrouter' }));
+    const { connected, free, tell } = unconnectedPage('noWallet', { account: 'openrouter' });
+    useRenderedChat(options);
+    await settle();
+    tell(connected);
+    useRenderedChat(options);
+    await settle();
+    tell(free);
+    await useRenderedChat(options).send('Next?');
+    // Read before the next settled state forgets it again, as when the page goes right after the answer.
+    const chat = useRenderedChat(options);
+    assert.equal(tab.size, 0, 'the account\'s turns on the page never reach the free answers');
+    chat.reset();
+    await useRenderedChat(options).send('Which book next?');
+    useRenderedChat(options);
+    await settle();
+    assert.equal(tab.has(SHOP), true, 'the free answers keep the conversation New chat started');
+    assert.deepEqual((JSON.parse(tab.get(SHOP)!) as { turns: ChatTurn[] }).turns.map(({ question }) => question),
+      ['Which book next?']);
+  });
+
+for (const account of [null, 'tensorpass'] as const) {
+  test(`a page the free answers answer first keeps ${account ?? 'the wallet'}'s conversation for it and shows none`,
+    async (t) => {
+      const tab = openTab(t);
+      const kept = keptBy({ account });
+      tab.set(SHOP, kept);
+      const { connected, tell } = unconnectedPage('free', account ? { account } : {});
+      useRenderedChat(options);
+      await settle();
+      const page = useRenderedChat(options);
+      await settle();
+      assert.equal(tab.get(SHOP), kept);
+      assert.deepEqual(page.turns, []);
+      tell(connected);
+      const linked = useRenderedChat(options);
+      assert.equal(linked.restored, true);
+      assert.deepEqual(linked.turns.map(({ question }) => question), ['Which book?']);
+    });
+}
 
 test('a conversation another account answered is forgotten in place of reaching this page\'s account', async (t) => {
   const tab = openTab(t);

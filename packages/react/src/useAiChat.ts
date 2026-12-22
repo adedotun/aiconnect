@@ -203,9 +203,9 @@ function useResumedCalls(restored: boolean, chat: ChatState,
   const resumedRef = useRef(false);
   const { transcriptRef } = chat;
   useEffect(() => {
-    const connection = client.state;
+    const connection = answeringState(client.state);
     const waiting = waitingCalls(transcriptRef.current);
-    if (!restored || resumedRef.current || left.current || connection.status !== 'connected' || waiting.length === 0) {
+    if (!restored || resumedRef.current || left.current || !connection || waiting.length === 0) {
       return;
     }
     resumedRef.current = true;

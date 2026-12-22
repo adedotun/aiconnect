@@ -1,9 +1,10 @@
 // The example's book search: a page limit sent as a number or as a numeric string filters the books, and any
-// other value answers an error the model can read in place of a search without the limit.
+// other value answers an error the model can read in place of a search without the limit. The tool's description
+// tells the model that a search with no arguments lists every book.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readMaxPages, searchBooks } from './catalog.mjs';
+import { BOOK_TOOLS, BOOKS, readMaxPages, searchBooks } from './catalog.mjs';
 
 const titles = (found) => found.books.map((book) => book.title);
 
@@ -28,4 +29,9 @@ test('a limit that is no number is an error naming the expected type and the val
   }
   assert.equal(readMaxPages('300 pages').error, 'maxPages must be a number of pages, such as 300, or left out. '
     + 'It was "300 pages".');
+});
+
+test('the description says that a search with no arguments lists every book', () => {
+  assert.match(BOOK_TOOLS[0].description, /With no arguments it lists every book\./);
+  assert.deepEqual(titles(searchBooks({})), BOOKS.map((book) => book.title));
 });

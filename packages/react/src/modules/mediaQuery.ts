@@ -7,7 +7,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 // The width under which the panel and the popup take the whole screen, the breakpoint of forms.css.
 export const COVERS_SCREEN = '(max-width: 640px)';
 
-// A touch screen, where focusing the question box opens the keyboard.
+// A touch screen, where focusing the question box opens the keyboard, whose Return key adds a line (Composer.tsx).
 export const COARSE_POINTER = '(pointer: coarse)';
 
 type MatchMedia = (query: string) => Pick<MediaQueryList, 'matches' | 'addEventListener' | 'removeEventListener'>;

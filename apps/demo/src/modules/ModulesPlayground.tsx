@@ -104,7 +104,9 @@ export function ModulesPlayground({ client }: { client: AiConnect }) {
   const change = (next: Partial<PlaygroundSettings>) => {
     const merged = { ...settings, ...next };
     setSettings(merged);
-    window.history.replaceState(null, '', settingsSearch(merged));
+    // The address keeps its fragment, its history state and every parameter the playground does not write (#867).
+    const { search, hash } = window.location;
+    window.history.replaceState(window.history.state, '', `${settingsSearch(merged, search)}${hash}`);
   };
   return (
     <div className="shop">

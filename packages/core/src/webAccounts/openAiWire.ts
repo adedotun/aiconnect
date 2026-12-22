@@ -40,7 +40,10 @@ interface WireUsage {
 export interface Chunk {
   model?: string;
   usage?: WireUsage;
-  choices?: { delta?: { content?: string | null; tool_calls?: ToolCallDelta[] }; finish_reason?: string | null }[];
+  choices?: {
+    delta?: { content?: string | null; refusal?: string | null; tool_calls?: ToolCallDelta[] };
+    finish_reason?: string | null;
+  }[];
 }
 
 // Each part as OpenAI's chat completions write it. OpenRouter and the plan read a file part as OpenAI does.
@@ -191,7 +194,8 @@ export class AnswerAssembly {
       partial.name += delta.function?.name ?? '';
       partial.arguments += delta.function?.arguments ?? '';
     }
-    const text = choice?.delta?.content ?? '';
+    // OpenAI streams a refused answer's words in `refusal`, with no content.
+    const text = choice?.delta?.content || choice?.delta?.refusal || '';
     this.content += text;
     return text;
   }
@@ -210,13 +214,13 @@ export class AnswerAssembly {
     return started;
   }
 
-  // Throws for a tool call whose arguments cannot run a tool: one cut at the token limit, whose arguments are
-  // unfinished, or one whose arguments the shared parser refuses.
+  // An answer the token limit cut while it wrote tool calls keeps its text and the reason of the limit, and leaves the
+  // calls out, since the arguments of the last one at least are unfinished. OpenAI and Anthropic answer such a cut as
+  // a complete response, and the client raises the limit before it asks again: a 502 here made the OpenAI, Anthropic
+  // and Vercel AI SDKs ask the visitor's account 3 times for the same cut. Throws for a tool call whose arguments the
+  // shared parser refuses.
   response(): ChatResponse {
-    const { partials } = this;
-    if (this.reason === 'length' && partials.length) {
-      throw new Error('the answer reached its token limit in the middle of a tool call');
-    }
+    const partials = this.reason === 'length' ? [] : this.partials;
     const toolCalls: ToolCall[] = partials.map((partial, index) => ({
       id: partial.id || `call_${index}`, name: partial.name, arguments: parseToolArguments(partial.arguments),
     }));

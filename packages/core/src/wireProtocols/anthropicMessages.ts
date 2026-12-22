@@ -22,8 +22,8 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, errorType, filePart, objectList, refuseUnlistedFields, toolNameOf, toolResultContent, unsupported,
-  userContent,
+  EMPTY_PARAMETERS, declaredToolChoice, errorType, filePart, invalidField, objectField, objectList, optionalText,
+  refuseUnlistedFields, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
 import type { AnswerContext, RequestFields, WireProtocol, WireRequest } from './wireProtocol.ts';
 
@@ -105,11 +105,14 @@ const TOOL_CHOICES: Record<string, ToolChoice> = { auto: 'auto', any: 'required'
 // counted nothing.
 const NOTHING_COUNTED = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
 
+// Every block passes here before a reader quotes its type in a refusal, so a type that is not a text gets the 400 that
+// names the field.
 function blocksOf(content: string | WireBlock[] | undefined, field = 'content'): WireBlock[] {
   if (typeof content === 'string') {
     return content ? [{ type: 'text', text: content }] : [];
   }
-  return objectList(content, field).filter((block) => !SKIPPED_BLOCKS.has(block.type));
+  const blocks = objectList(content, field);
+  return blocks.filter((block) => !SKIPPED_BLOCKS.has(optionalText(block.type, `${field}.type`) ?? ''));
 }
 
 function imageUrl(source: NonNullable<WireBlock['source']>): string {
@@ -224,9 +227,15 @@ function readToolChoice(choice: MessagesBody['tool_choice']): ToolChoice | undef
   if (!choice) {
     return undefined;
   }
+  if (typeof choice.type !== 'string') {
+    throw unsupported('a tool choice without a type');
+  }
   if (choice.type === 'tool') {
     if (!choice.name) {
       throw unsupported('a tool choice of type tool without a name');
+    }
+    if (typeof choice.name !== 'string') {
+      throw invalidField('tool_choice.name', 'a text');
     }
     return { name: choice.name };
   }
@@ -241,6 +250,9 @@ function readFormat(format: OutputFormat | null | undefined): ResponseFormat | u
   if (!format) {
     return undefined;
   }
+  if (typeof format.type !== 'string') {
+    throw unsupported('an output format without a type');
+  }
   if (format.type !== 'json_schema') {
     throw unsupported(`the ${format.type} output format`);
   }
@@ -250,19 +262,26 @@ function readFormat(format: OutputFormat | null | undefined): ResponseFormat | u
 function read(raw: Record<string, unknown>): WireRequest {
   refuseUnlistedFields(raw, FIELDS);
   const body = raw as MessagesBody;
+  const messages = readMessages(body);
+  const tools = readTools(body.tools);
+  const toolChoice = objectField(body.tool_choice, 'tool_choice');
+  const outputConfig = objectField(body.output_config, 'output_config');
+  const format = outputConfig?.format === undefined || outputConfig.format === null
+    ? objectField(body.output_format, 'output_format')
+    : objectField(outputConfig.format, 'output_config.format');
   return {
     request: {
-      messages: readMessages(body),
-      tools: readTools(body.tools),
+      messages,
+      tools,
       options: {
         maxTokens: body.max_tokens,
         temperature: body.temperature,
         topP: body.top_p,
         stop: body.stop_sequences,
-        toolChoice: readToolChoice(body.tool_choice),
+        toolChoice: declaredToolChoice(tools, readToolChoice(toolChoice)),
         // Anthropic asks for at most one tool use through the tool choice.
-        parallelToolCalls: body.tool_choice?.disable_parallel_tool_use ? false : undefined,
-        responseFormat: readFormat(body.output_config?.format ?? body.output_format),
+        parallelToolCalls: toolChoice?.disable_parallel_tool_use ? false : undefined,
+        responseFormat: readFormat(format),
       },
     },
     stream: body.stream === true,

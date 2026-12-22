@@ -4,6 +4,7 @@
 // model reads it, with its images drawn again when the model reads them and their stand in otherwise.
 
 import { noteApproval } from './approval/approvalMemory.ts';
+import { eitherSignal } from './eitherSignal.ts';
 import { isArgumentObject } from './toolArguments.ts';
 import { INTERRUPTED, toolError } from './toolError.ts';
 import type { ConversationRun } from './toolLoop.ts';
@@ -51,7 +52,7 @@ export function resumeWaiting(tools: ToolSource, calls: ToolCall[], run: Convers
       continue;
     }
     const decline = new AbortController();
-    const signal = run.signal ? AbortSignal.any([run.signal, decline.signal]) : decline.signal;
+    const signal = eitherSignal(run.signal, decline.signal);
     const waited = tools.resume?.(call.name, call.id, { signal, images }) ?? null;
     waited?.catch(() => {});
     waits.set(call.id, waited && { waited, decline });

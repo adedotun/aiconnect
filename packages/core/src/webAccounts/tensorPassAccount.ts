@@ -22,7 +22,7 @@ import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
 import { bearerOf, reaching, webSession } from './openAiCompatibleSession.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { planAccess } from './tensorPassPlan.ts';
-import type { TensorPassCredential, WebAccountStore } from './webAccountStore.ts';
+import type { TensorPassCredential, WebAccountStore, WebCredential } from './webAccountStore.ts';
 
 export const PLAN_GATEWAY = 'https://plan.tensorpass.app';
 // The header that carries the developer's `devId` on each call to the gateway.
@@ -135,7 +135,7 @@ function tokenReader(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOu
       return credential && credential.expiresAt - RENEW_BEFORE_MS <= Date.now()
         ? renew(credential.accessToken) : credential;
     },
-    renewed: () => renew(heldIn(store)?.accessToken ?? null),
+    renewed: (refused: WebCredential | null) => renew(refused?.account === 'tensorpass' ? refused.accessToken : null),
   };
 }
 
