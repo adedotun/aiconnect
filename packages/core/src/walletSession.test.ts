@@ -54,11 +54,18 @@ test('a chat carries messages, tools, options, signal and the site devId to the 
   assert.equal(session.providerId, 'aiwallet');
   assert.equal(session.model, 'test-model');
   assert.equal(result, answer);
-  assert.deepEqual(calls, [{
-    method: 'chat',
-    params: { messages: [{ role: 'user', content: 'Hi' }], tools: undefined, options: undefined, devId: 'dev-123' },
-    signal: controller.signal,
-  }]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.method, 'chat');
+  // Field by field, so omitting an empty tools or options key later does not fail this test.
+  const params = calls[0]?.params as { messages: unknown; tools: unknown; options: unknown; devId: unknown };
+  assert.deepEqual(params.messages, [{ role: 'user', content: 'Hi' }]);
+  assert.equal(params.tools, undefined);
+  assert.equal(params.options, undefined);
+  assert.equal(params.devId, 'dev-123');
+  // deepEqual treats any two AbortSignals as equal, so abort and check the signal the wallet
+  // received is the one that aborted.
+  controller.abort();
+  assert.equal(calls[0]?.signal?.aborted, true);
   assert.deepEqual(starts, [{ providerName: 'Test Provider', model: 'test-model' }]);
   assert.deepEqual(texts, ['Hel', 'lo']);
 });
@@ -70,7 +77,10 @@ test('without a devId or model, neither is invented', async () => {
   await session.chat({ messages: [] });
 
   assert.equal(session.model, '');
-  assert.deepEqual(calls[0]?.params, { messages: [], tools: undefined, options: undefined });
+  const params = calls[0]?.params as { messages: unknown; tools: unknown; options: unknown };
+  assert.deepEqual(params.messages, []);
+  assert.equal(params.tools, undefined);
+  assert.equal(params.options, undefined);
   assert.equal('devId' in (calls[0]?.params as object), false);
 });
 
@@ -86,4 +96,25 @@ test('dictation needs both a wallet that dictates and an account that transcribe
   const live = walletDictation(withDictation, { connected: true, providerName: 'P', dictation: 'live' });
   assert.equal(live?.mode, 'live');
   assert.equal(typeof live?.start, 'function');
+
+  const file = walletDictation(withDictation, { connected: true, providerName: 'P', dictation: 'file' });
+  assert.equal(file?.mode, 'file');
+  assert.equal(typeof file?.start, 'function');
+});
+
+test('dictation start stays bound to the wallet it came from', () => {
+  const { wallet } = fakeWallet();
+  const receivers: unknown[] = [];
+  const methodWallet = {
+    ...wallet,
+    dictate() {
+      receivers.push(this);
+      return { sendFrame: () => {}, finish: () => Promise.resolve('') };
+    },
+  };
+
+  const dictation = walletDictation(methodWallet, { connected: true, providerName: 'P', dictation: 'live' });
+  dictation?.start({ language: 'en-US' }, () => {});
+
+  assert.deepEqual(receivers, [methodWallet]);
 });
